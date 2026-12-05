@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#171223">
+  <meta name="description" content="和小诺、玉桂狗一起穿过晚霞下的老街，把第一份草莓蛋糕送到旧钟楼。">
+  <title>晚霞打烊前</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="story.js"></script>
+  <script defer src="art.js"></script>
+  <script defer src="game.js"></script>
+</head>
+<body>
+  <main id="game" aria-label="晚霞打烊前">
+    <header class="game-header">
+      <div class="scene-name">
+        <div id="chapter">序章</div>
+        <h1 id="scene-title">咖啡馆的第一张订单</h1>
+      </div>
+      <button id="sound-button" class="sound-button" type="button" aria-label="声音" aria-pressed="false">
+        <span class="sound-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>声音</span>
+      </button>
+    </header>
+
+    <div class="stage-shell">
+      <div id="stage">
+        <canvas id="world" width="390" height="640" aria-hidden="true"></canvas>
+        <div id="targets"></div>
+        <div id="feedback" role="status" aria-live="polite"></div>
+      </div>
+    </div>
+
+    <footer class="game-footer">
+      <div class="objective-row">
+        <span class="objective-mark" aria-hidden="true">✦</span>
+        <div>
+          <span class="objective-label">当前目标</span>
+          <p id="objective" aria-live="polite">翻过门口的营业牌</p>
+        </div>
+      </div>
+      <div class="utility-buttons">
+        <button id="journal-button" class="utility-button" type="button">
+          <span class="journal-icon" aria-hidden="true"></span>
+          订单夹
+        </button>
+        <button id="hint-button" class="utility-button" type="button">
+          <span class="hint-icon" aria-hidden="true">✧</span>
+          提示
+        </button>
+      </div>
+    </footer>
+
+    <div id="intro" class="intro">
+      <div class="cover-heading">
+        <span class="cover-ornament" aria-hidden="true">✦</span>
+        <h2 aria-label="晚霞打烊前">晚霞<br>打烊前</h2>
+      </div>
+      <div class="intro-controls">
+        <p class="opening-story">小诺回到老街，重新开起了外婆的咖啡馆。试营业的第一天，玉桂狗趴在窗沿看晚霞。天色渐暗，小诺该把门口的营业牌翻到「打烊」了。</p>
+        <button id="continue-button" class="start-option" type="button" hidden>继续游戏</button>
+        <button id="start-button" class="start-option" type="button">开始游戏</button>
+      </div>
+    </div>
+
+    <div id="overlay" hidden>
+      <section id="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title" aria-describedby="panel-text" tabindex="-1">
+        <div class="panel-header">
+          <h2 id="panel-title"></h2>
+          <button id="panel-close" type="button" aria-label="关闭">×</button>
+        </div>
+        <div id="panel-text"></div>
+        <div id="panel-extra"></div>
+        <div id="panel-actions"></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
