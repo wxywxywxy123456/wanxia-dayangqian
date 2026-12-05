@@ -11,17 +11,30 @@
     terminus: { sky: ["#262145", "#70587d", "#d39289"], town: "#514261", stone: "#695369", trim: "#b28489", grout: "#413147" },
     lantern:  { sky: ["#232344", "#694574", "#b87780"], town: "#493557", stone: "#714c64", trim: "#b97f81", grout: "#493145" },
     tower:    { sky: ["#202344", "#5d4871", "#a97584"], town: "#403750", stone: "#5f526e", trim: "#a88492", grout: "#3b344d" },
-    feast:    { sky: ["#222249", "#6c4d7b", "#dc8e84"], town: "#57446b", stone: "#6d526a", trim: "#c48a85", grout: "#41344c" }
+    feast:    { sky: ["#222249", "#6c4d7b", "#dc8e84"], town: "#57446b", stone: "#6d526a", trim: "#c48a85", grout: "#41344c" },
+    morningCafe:   { sky: ["#3c3f51", "#af896f", "#f7c18c"], town: "#87656d", stone: "#85626a", trim: "#d4a388", grout: "#63494f" },
+    morningMarket: { sky: ["#37484f", "#8f9f91", "#eac6a0"], town: "#697979", stone: "#747b7c", trim: "#afb0a0", grout: "#48555e" },
+    serviceCafe:   { sky: ["#50444b", "#b9806a", "#f3bb83"], town: "#935e65", stone: "#88606a", trim: "#cf977e", grout: "#624654" },
+    cafeShop:      { sky: ["#4a4150", "#a47d6e", "#eebc8e"], town: "#7b606a", stone: "#815c66", trim: "#ce9c83", grout: "#58404e" }
   };
   const atlasSlots = { cafe: 0, slope: 1, bakery: 2, tram: 3, terminus: 3, lantern: 4, tower: 5, feast: 5 };
   const atlasFloor = [432, 430, 411, 424, 438, 429];
   const atlas = new Image();
   atlas.src = "assets/backdrops.webp";
+  const morningAtlas = new Image();
+  const morningScenes = {
+    morningCafe: { tile: 0, fallback: "cafe", crop: .56, focus: .98 },
+    morningMarket: { tile: 1, fallback: "bakery", crop: .55, focus: .78 },
+    serviceCafe: { tile: 2, fallback: "cafe", crop: .59, focus: .94 },
+    cafeShop: { tile: 0, fallback: "cafe", crop: .46, focus: .82 }
+  };
 
   const foregroundCache = new Map();
   const backdropCache = new Map();
   const spriteCache = new Map();
   let finaleStart = null;
+  let slopeLampWasLit = null;
+  let slopeLampLitAt = null;
   const offscreen = (width, height) => {
     const canvas = document.createElement("canvas");
     canvas.width = width;
@@ -33,6 +46,7 @@
   const woodDark = "#4b2c3b";
   const wood = "#835149";
   const gold = "#f9bd77";
+  const cafeDoorGap = { x: 94, y: 507 };
 
   function rect(ctx, color, x, y, width, height) {
     ctx.fillStyle = color;
@@ -97,30 +111,54 @@
     rect(ctx, "#fff0cb", x, y, 1, 1);
   }
 
-  function backdrop(id, theme, powered) {
-    const usingAtlas = atlas.complete && atlas.naturalWidth > 0;
-    const key = `${id}:${usingAtlas}:${powered}`;
+  function atlasReady(image) {
+    return image.complete && image.naturalWidth > 0;
+  }
+
+  function loadMorningAtlas() {
+    if (!morningAtlas.getAttribute("src")) morningAtlas.src = "assets/morning-backdrops.webp";
+  }
+
+  function sceneAtlas(id, shop) {
+    const morning = morningScenes[id];
+    if (morning && atlasReady(morningAtlas)) {
+      let index = morning.tile;
+      if (id === "cafeShop") {
+        if (shop?.weather === "rain") index = 3;
+        else if (shop?.phase === "summary" || shop?.weather === "breeze") index = 2;
+      }
+      return { image: morningAtlas, index, rows: 2, floor: .8, morning: true,
+        crop: morning.crop, focus: morning.focus };
+    }
+    const index = atlasSlots[morning?.fallback || id] ?? 0;
+    return atlasReady(atlas) ? { image: atlas, index, rows: 3, floor: atlasFloor[index] / 512 } : null;
+  }
+
+  function backdrop(id, theme, powered, layout, width, shop) {
+    const key = [id, layout?.index, layout?.morning, powered, width, shop?.weather].join(":");
     if (backdropCache.has(key)) return backdropCache.get(key);
-    const canvas = offscreen(560, VIEW_HEIGHT);
+    const canvas = offscreen(width, VIEW_HEIGHT);
     const ctx = canvas.getContext("2d");
     const sky = ctx.createLinearGradient(0, 10, 0, 550);
     theme.sky.forEach((color, index) => sky.addColorStop(index / 2, color));
     rect(ctx, sky, 0, 0, canvas.width, canvas.height);
 
-    if (usingAtlas) {
-      const index = atlasSlots[id] ?? 0;
-      const cellWidth = Math.floor(atlas.naturalWidth / 2);
-      const cellHeight = Math.floor(atlas.naturalHeight / 3);
+    if (layout) {
+      const { image, index, rows, floor, morning } = layout;
+      const cellWidth = Math.floor(image.naturalWidth / 2);
+      const cellHeight = Math.floor(image.naturalHeight / rows);
       const trim = Math.max(2, Math.floor(Math.min(cellWidth, cellHeight) * 0.012));
-      const sourceX = cellWidth * (index % 2) + trim;
+      const availableWidth = cellWidth - trim * 2;
+      const sourceWidth = Math.round(availableWidth * (layout.crop || 1));
+      const cropOffset = Math.round((availableWidth - sourceWidth) * (layout.focus || 0));
+      const sourceX = cellWidth * (index % 2) + trim + cropOffset;
       const sourceY = cellHeight * Math.floor(index / 2) + trim;
       ctx.imageSmoothingEnabled = false;
-      const sourceWidth = cellWidth - trim * 2;
       const sourceHeight = cellHeight - trim * 2;
-      const sourceFloorY = Math.round(atlasFloor[index] * cellHeight / 512) - trim;
+      const sourceFloorY = Math.round(floor * cellHeight) - trim;
       const floorY = 507;
-      ctx.drawImage(atlas, sourceX, sourceY, sourceWidth, sourceFloorY, 0, 0, canvas.width, floorY);
-      ctx.drawImage(atlas, sourceX, sourceY + sourceFloorY, sourceWidth, sourceHeight - sourceFloorY,
+      ctx.drawImage(image, sourceX, sourceY, sourceWidth, sourceFloorY, 0, 0, canvas.width, floorY);
+      ctx.drawImage(image, sourceX, sourceY + sourceFloorY, sourceWidth, sourceHeight - sourceFloorY,
         0, floorY, canvas.width, VIEW_HEIGHT - floorY);
       if (id === "tower" || id === "feast") {
         ctx.save();
@@ -130,10 +168,17 @@
         ctx.restore();
       }
       const shade = ctx.createLinearGradient(0, 0, 0, VIEW_HEIGHT);
-      shade.addColorStop(0, "rgba(22,15,35,.26)");
+      shade.addColorStop(0, morning ? "rgba(42,31,45,.13)" : "rgba(22,15,35,.26)");
       shade.addColorStop(0.55, "rgba(22,15,35,.04)");
-      shade.addColorStop(1, "rgba(32,21,43,.5)");
+      shade.addColorStop(1, morning ? "rgba(32,21,43,.33)" : "rgba(32,21,43,.5)");
       rect(ctx, shade, 0, 0, canvas.width, VIEW_HEIGHT);
+      if (id === "cafeShop" && shop?.weather === "mist") {
+        const haze = ctx.createLinearGradient(0, 100, 0, 520);
+        haze.addColorStop(0, "rgba(184,202,222,.04)");
+        haze.addColorStop(0.5, "rgba(185,209,217,.20)");
+        haze.addColorStop(1, "rgba(185,209,217,0)");
+        rect(ctx, haze, 0, 100, canvas.width, 420);
+      }
     } else {
       drawSkyline(ctx, theme, id, canvas.width);
     }
@@ -197,6 +242,84 @@
     rect(ctx, lit ? "#fff0bb" : "#8c6171", x - 4, y + 5, 4, 11);
     rect(ctx, "#865f68", x + 1, y + 4, 2, 15);
     rect(ctx, ink, x - 8, y + 20, 17, 3);
+  }
+
+  function slopeLampBrightness(frame) {
+    const lit = Boolean(frame.flags.slopeLampLit ?? frame.flags.cakeRecovered);
+    if (lit && slopeLampWasLit === false) slopeLampLitAt = frame.time;
+    if (!lit || slopeLampWasLit === null) slopeLampLitAt = null;
+    slopeLampWasLit = lit;
+    if (!lit) return 0;
+    if (!frame.time || slopeLampLitAt === null) return 1;
+    const rise = Math.max(0, Math.min(1, (frame.time - slopeLampLitAt) / 0.62));
+    const eased = 1 - (1 - rise) ** 2;
+    return Math.min(1, eased * (1 + 0.22 * (1 - rise) * Math.sin(rise * 31)));
+  }
+
+  function slopeRightLight(ctx, brightness) {
+    const shade = ctx.createRadialGradient(631, 496, 26, 631, 496, 187);
+    const shadow = 0.77 - brightness * 0.32;
+    shade.addColorStop(0, `rgba(16,14,34,${shadow})`);
+    shade.addColorStop(0.68, `rgba(22,19,43,${shadow * 0.45})`);
+    shade.addColorStop(1, "rgba(22,19,43,0)");
+    rect(ctx, shade, 444, 309, 374, 374);
+
+    if (brightness > 0) {
+      const beam = ctx.createLinearGradient(0, 346, 0, 548);
+      beam.addColorStop(0, `rgba(255,213,147,${0.28 * brightness})`);
+      beam.addColorStop(0.65, `rgba(248,171,91,${0.24 * brightness})`);
+      beam.addColorStop(1, "rgba(243,152,79,0)");
+      polygon(ctx, beam, 635, 347, 649, 347, 666, 405, 666, 539, 581, 546,
+        542, 519, 553, 490, 571, 462, 601, 402);
+      glow(ctx, 608, 493, 93, "255,184,105", 0.43 * brightness);
+    }
+    lamp(ctx, 641, 423, 92, brightness > 0.3);
+  }
+
+  function slopeLampRing(ctx, x, y, frame, brightness) {
+    const chain = x - 8;
+    const ring = y + 16;
+    rect(ctx, "#342634", chain - 2, y + 3, 4, 13);
+    for (let link = y + 4; link < ring - 3; link += 4) {
+      rect(ctx, "#9f785a", chain - 1, link, 2, 2);
+      rect(ctx, "#594151", chain, link + 2, 1, 2);
+    }
+    rect(ctx, "#302535", chain - 4, ring - 5, 8, 2);
+    rect(ctx, "#302535", chain - 5, ring - 3, 2, 6);
+    rect(ctx, "#302535", chain + 3, ring - 3, 2, 6);
+    rect(ctx, "#302535", chain - 4, ring + 3, 8, 2);
+    rect(ctx, "#d3a16d", chain - 3, ring - 4, 6, 2);
+    rect(ctx, "#ba895f", chain - 4, ring - 2, 2, 5);
+    rect(ctx, "#88634f", chain + 2, ring - 2, 2, 5);
+    rect(ctx, "#ad7a57", chain - 3, ring + 3, 6, 1);
+    if (frame.flags.slopeUp && brightness === 0) {
+      const catchingLight = !frame.time || Math.sin(frame.time * 2) > 0.58;
+      rect(ctx, catchingLight ? "#ffe0a4" : "#d3a16d", chain - 3, ring - 4, 2, 1);
+    }
+  }
+
+  function slopeDirectionSign(ctx, x, y, brightness, label) {
+    rect(ctx, "#1d1929", x - 4, y + 7, 7, 27);
+    rect(ctx, "#362b3c", x - 4, y + 7, 2, 25);
+    rect(ctx, "#1b1928", x - 33, y - 13, 66, 27);
+    rect(ctx, "#332a3c", x - 31, y - 11, 62, 23);
+    rect(ctx, "#211d2d", x - 29, y - 8, 58, 18);
+    rect(ctx, "#393044", x - 27, y + 8, 52, 1);
+    if (brightness <= 0) return;
+
+    ctx.save();
+    ctx.globalAlpha = brightness;
+    rect(ctx, "#69464c", x - 4, y + 9, 6, 25);
+    rect(ctx, "#a16b53", x - 3, y + 10, 2, 21);
+    rect(ctx, "#523247", x - 33, y - 13, 66, 27);
+    rect(ctx, "#c58c66", x - 31, y - 11, 62, 23);
+    rect(ctx, "#765044", x - 29, y - 9, 58, 19);
+    rect(ctx, "#a47556", x - 27, y + 8, 54, 1);
+    rect(ctx, "#ecbc81", x - 26, y - 6, 2, 2);
+    tileText(ctx, label, x - 4, y + 5, "#fff1c3", 13);
+    rect(ctx, "#f3c485", x + 19, y, 7, 2);
+    rect(ctx, "#f3c485", x + 23, y - 2, 2, 6);
+    ctx.restore();
   }
 
   function brick(ctx, x, y, width, height, theme, spacingX = 24, spacingY = 15) {
@@ -561,12 +684,11 @@
     flowerBeds(ctx, x + 10, x + width - 10, y, 58);
   }
 
-  function foreground(scene, frame, theme) {
+  function foreground(scene, frame, theme, usingAtlas) {
     const ground = scene.ground || 525;
     const width = scene.width || VIEW_WIDTH;
     const flags = frame.flags;
     const powered = Boolean(flags.feastStarted || flags.feastDone);
-    const usingAtlas = atlas.complete && atlas.naturalWidth > 0;
     const geometry = frame.id === "slope"
       ? [Boolean(flags.ladderSet), Boolean(flags.slopeUp)]
       : [];
@@ -579,6 +701,12 @@
         cafeInterior(ctx, width, ground);
         break;
       }
+      case "morningCafe": case "serviceCafe": case "cafeShop":
+        cafeInterior(ctx, width, ground);
+        break;
+      case "morningMarket":
+        bakeryShop(ctx, width, ground);
+        break;
       case "slope": {
         cherryTree(ctx, 92, ground - 29, 1.45, 13);
         cherryTree(ctx, width - 18, ground - 59, 1.15, 72);
@@ -602,6 +730,22 @@
     }
     if (frame.id === "cafe") {
       cafeCounter(ctx, 177, ground - 75, 273);
+    }
+    if (frame.id === "morningCafe") {
+      cafeCounter(ctx, 115, ground - 74, Math.min(330, width - 142));
+    }
+    if (frame.id === "serviceCafe") {
+      cafeCounter(ctx, 204, ground - 62, 150);
+    }
+    if (frame.id === "morningMarket") {
+      cafeCounter(ctx, 146, ground - 90, 327);
+      for (let x = 153; x < 467; x += 21) {
+        rect(ctx, "#7e8e7b", x, ground - 88, 11, 6);
+        rect(ctx, "#bac0a0", x, ground - 89, 11, 2);
+      }
+    }
+    if (frame.id === "cafeShop") {
+      cafeCounter(ctx, 19, ground - 81, 350);
     }
     if (frame.id === "tram") {
       rect(ctx, "#332936", 0, ground + 12, width, 3);
@@ -628,7 +772,9 @@
     driver:  { hair: "#332b3d", sheen: "#615464", coat: "#506680", shade: "#2b3f5a", trim: "#98a4a4" },
     baker:   { hair: "#573740", sheen: "#8e5d60", coat: "#a45969", shade: "#673c54", trim: "#f1ba92" },
     child:   { hair: "#513440", sheen: "#8d565e", coat: "#877e9c", shade: "#4e526e", trim: "#eec3a2" },
-    grandma: { hair: "#a391a0", sheen: "#d4bcb6", coat: "#826a90", shade: "#5c466b", trim: "#c5a8a3" }
+    grandma: { hair: "#a391a0", sheen: "#d4bcb6", coat: "#826a90", shade: "#5c466b", trim: "#c5a8a3" },
+    courier: { hair: "#452d3c", sheen: "#8e6264", coat: "#6a8c84", shade: "#3c5a63", trim: "#f3be8c" },
+    vendor:  { hair: "#544044", sheen: "#8a6b61", coat: "#78946d", shade: "#4e695b", trim: "#ebc797" }
   };
 
   function cacheSprite(key, width, height, paint) {
@@ -640,8 +786,8 @@
     return spriteCache.get(key);
   }
 
-  function personSprite(kind, stride) {
-    return cacheSprite(`${kind}:${stride}`, 32, 43, (ctx) => {
+  function personSprite(kind, stride, blinking) {
+    return cacheSprite(`${kind}:${stride}:${blinking}`, 32, 43, (ctx) => {
       const c = people[kind];
       const shape = (color, ...coordinates) => pixelPolygon(ctx, color, coordinates);
       if (kind === "player") {
@@ -697,6 +843,12 @@
       rect(ctx, "#392435", 24, 15, 2, 2);
       rect(ctx, "#fbe0c1", 18, 15, 1, 1);
       rect(ctx, "#fbddc0", 24, 15, 1, 1);
+      if (blinking) {
+        rect(ctx, "#f7bd9d", 17, 15, 3, 3);
+        rect(ctx, "#f4b498", 24, 15, 2, 2);
+        rect(ctx, "#75505a", 17, 16, 3, 1);
+        rect(ctx, "#75505a", 24, 16, 2, 1);
+      }
       rect(ctx, "#a55269", 22, 20, 2, 1);
       shape(c.hair, [8, 15], [10, 9], [17, 7], [24, 8], [27, 11], [27, 14], [24, 13],
         [22, 11], [20, 14], [17, 14], [16, 12], [13, 15], [12, 19], [9, 17]);
@@ -724,13 +876,25 @@
         rect(ctx, "#e28a94", 7, 9, 5, 3);
         rect(ctx, "#fad6ac", 9, 8, 2, 5);
       }
+      if (kind === "courier") {
+        shape("#a3664d", [6, 28], [11, 28], [13, 35], [5, 36], [4, 31]);
+        rect(ctx, "#f1bb77", 6, 30, 4, 1);
+        rect(ctx, "#ab7b5b", 10, 28, 2, 4);
+      }
+      if (kind === "vendor") {
+        shape("#dab68a", [6, 9], [8, 5], [14, 3], [22, 3], [27, 6], [29, 9]);
+        rect(ctx, "#a57862", 6, 9, 24, 2);
+        rect(ctx, "#efcb92", 11, 6, 12, 1);
+      }
     });
   }
 
   function person(ctx, kind, x, feet, frame, facing = 1, moving = false) {
     const scale = kind === "player" ? 2.05 : kind === "child" ? 1.42 : 1.68;
     const stride = moving ? [-2, 0, 2, 0][Math.floor(frame.time * 12) % 4] : 0;
-    const image = personSprite(kind, stride);
+    const blinking = Boolean(morningScenes[frame.id] && frame.time &&
+      (frame.time + hash(Math.round(x))) % 4.2 < 0.115);
+    const image = personSprite(kind, stride, blinking);
     const base = Math.round(feet - (moving ? Math.abs(stride) : 0));
     rect(ctx, "rgba(30,20,36,.42)", x - 19, feet - 1, 38, 3);
     ctx.save();
@@ -832,6 +996,56 @@
     }
   }
 
+  function cafeThreshold(ctx) {
+    const { x, y } = cafeDoorGap;
+    polygon(ctx, "#412a38", x - 25, y - 1, x - 21, y - 5, x + 1, y - 5, x + 5, y - 1);
+    rect(ctx, "#251a2b", x - 19, y - 4, 20, 3);
+    rect(ctx, "#9a695c", x - 23, y - 1, 26, 1);
+    rect(ctx, "#bd8668", x - 16, y, 13, 1);
+  }
+
+  function cafeOrder(ctx, x, y, opening) {
+    const falling = opening?.phase === "letter";
+    if (falling && opening.progress <= 0.08) return;
+    const progress = falling ? (opening.progress - 0.08) / 0.92 : 1;
+    const moving = falling && !opening.reduced;
+    const travel = moving ? 1 - (1 - progress) ** 2 : 1;
+    const flight = moving ? Math.max(0, Math.min(1, (progress - 0.13) / 0.66)) : 1;
+    const rebound = moving ? Math.max(0, (progress - 0.79) / 0.21) : 0;
+    const lift = Math.sin(flight * Math.PI) * 22 + Math.sin(rebound * Math.PI) * 4;
+    const paperX = cafeDoorGap.x + (x - cafeDoorGap.x) * travel;
+    const paperY = cafeDoorGap.y - 2 + (y - cafeDoorGap.y + 2) * travel - lift;
+    const depth = moving ? 0.2 + Math.min(1, progress / 0.34) * 0.8 : 1;
+    const angle = -0.09 + (moving ? Math.sin(progress * Math.PI * 2) * (1 - progress) * 0.56 : 0);
+    const shadowY = y + 13;
+    const shadowWidth = 14 - lift * 0.2;
+
+    ctx.save();
+    if (moving) {
+      ctx.beginPath();
+      ctx.rect(cafeDoorGap.x, y - 60, 86, 78);
+      ctx.clip();
+    } else if (falling) {
+      ctx.globalAlpha = Math.min(1, progress * 1.7);
+    }
+    polygon(ctx, `rgba(35,22,39,${0.32 - lift * 0.007})`,
+      paperX - shadowWidth, shadowY, paperX + shadowWidth, shadowY - 1,
+      paperX + shadowWidth + 3, shadowY + 2, paperX - shadowWidth + 3, shadowY + 4);
+    ctx.save();
+    ctx.translate(Math.round(paperX), Math.round(paperY));
+    ctx.rotate(angle);
+    ctx.scale(1, depth);
+    paper(ctx, 0, 0, "order");
+    rect(ctx, "#fff1d0", -13, -10, 9, 1);
+    ctx.restore();
+    if (moving && rebound > 0) {
+      ctx.globalAlpha = Math.sin(Math.PI * rebound) * 0.6;
+      rect(ctx, "#efd09f", x - 13 - rebound * 11, shadowY - 2 - rebound * 10, 2, 1);
+      rect(ctx, "#f9dbb1", x + 13 + rebound * 9, shadowY - 2 - rebound * 7, 2, 2);
+    }
+    ctx.restore();
+  }
+
   function cakeBox(ctx, x, y, lid = false) {
     if (!lid) {
       rect(ctx, "#6a4557", x - 26, y - 7, 52, 23);
@@ -915,6 +1129,33 @@
     rect(ctx, "#b98c77", x - width / 2, y - height / 2, width, height);
     rect(ctx, "#654857", x - width / 2 + 2, y - height / 2 + 2, width - 4, height - 4);
     if (label) tileText(ctx, label, x, y + 4, "#f4dbb5", 10);
+  }
+
+  function cafeSign(ctx, x, y, face, opening) {
+    const turning = opening?.phase === "flip";
+    const progress = turning ? opening.progress : 0;
+    const closed = face === "打烊" || (turning && progress >= 0.5);
+    const moves = turning && !opening.reduced;
+    const angle = Math.PI * progress * progress * (3 - 2 * progress);
+    const width = moves ? Math.max(0.065, Math.abs(Math.cos(angle))) : 1;
+    const tilt = moves ? 0.12 * Math.sin(progress * Math.PI) : 0;
+
+    rect(ctx, woodDark, x - 4, y - 1, 7, 32);
+    rect(ctx, "#b18068", x - 3, y, 2, 29);
+    rect(ctx, "#503044", x - 10, y + 27, 19, 4);
+    rect(ctx, "#a3735f", x - 7, y + 27, 13, 1);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(tilt);
+    ctx.scale(width, 1);
+    if (turning && opening.reduced) ctx.globalAlpha = 0.48 + 0.52 * Math.abs(2 * progress - 1);
+    board(ctx, 0, 0, 63, 26);
+    rect(ctx, closed ? "#614354" : "#614d45", -28, -10, 56, 20);
+    rect(ctx, closed ? "#b67b84" : "#c78f68", -27, -9, 54, 1);
+    rect(ctx, closed ? "#8d626c" : "#94725c", -27, 8, 54, 1);
+    for (const screwX of [-25, 24]) rect(ctx, "#d5a275", screwX, -1, 2, 2);
+    if (width > 0.24) tileText(ctx, closed ? "打烊" : "营业", 0, 5, "#ffdfaf", 14);
+    ctx.restore();
   }
 
   function tram(ctx, x, y, width, height, riding) {
@@ -1022,21 +1263,352 @@
     if (type === "mailboxNotch") rect(ctx, "#6b4b62", x + 4, y + 2, 5, 3);
   }
 
-  function glowProp(ctx, prop, x, y, frame) {
-    if (!prop.glow && !frame.hints.includes(prop.id)) return;
-    const pulse = 0.19 + (1 + Math.sin(frame.time * 4)) * 0.08;
-    glow(ctx, x, y, Math.max(26, Math.min(54, (prop.w || 40) * 0.8)), "251,191,121", pulse);
-    if (frame.hints.includes(prop.id)) {
-      sparkle(ctx, x + 15, y - 15, 3);
-      sparkle(ctx, x - 19, y - 8, 2, "#ffd7a5");
+  function steam(ctx, x, y, time, layers = 3) {
+    ctx.save();
+    for (let i = 0; i < layers; i++) {
+      const rise = (time * 20 + i * 13) % 38;
+      const drift = Math.round(Math.sin(rise * .22 + i) * (2 + rise / 9));
+      ctx.globalAlpha = 0.43 * (1 - rise / 39);
+      const px = x + (i - 1) * 6 + drift;
+      rect(ctx, "#ffecd5", px, y - rise, 2, 6);
+      rect(ctx, "#ffecd5", px + 2, y - rise - 3, 2, 4);
+    }
+    ctx.restore();
+  }
+
+  function kettle(ctx, x, y, time, hot) {
+    rect(ctx, "#4a323b", x - 22, y + 12, 45, 6);
+    rect(ctx, "#99706a", x - 19, y + 12, 39, 2);
+    rect(ctx, hot ? "#ffc883" : "#b99e89", x + 13, y + 14, 3, 2);
+    polygon(ctx, "#554050", x - 17, y, x - 29, y - 10, x - 28, y - 14, x - 22, y - 14,
+      x - 12, y - 7, x - 8, y + 1);
+    polygon(ctx, "#dc9a7f", x - 17, y - 2, x - 27, y - 11, x - 23, y - 11, x - 13, y - 5);
+    rect(ctx, "#4d3644", x + 13, y - 11, 11, 4);
+    rect(ctx, "#4d3644", x + 21, y - 8, 4, 11);
+    rect(ctx, "#4d3644", x + 13, y + 2, 11, 3);
+    polygon(ctx, "#4c3545", x - 17, y + 8, x - 17, y - 7, x - 10, y - 15,
+      x + 10, y - 15, x + 17, y - 7, x + 17, y + 8, x + 11, y + 13, x - 10, y + 13);
+    polygon(ctx, "#ba716b", x - 15, y + 7, x - 15, y - 6, x - 9, y - 13,
+      x + 9, y - 13, x + 15, y - 6, x + 15, y + 7, x + 10, y + 11, x - 9, y + 11);
+    rect(ctx, "#ebad89", x - 12, y - 5, 3, 11);
+    rect(ctx, "#eaba95", x - 8, y - 9, 17, 2);
+    rect(ctx, "#7b4752", x - 10, y - 16, 20, 4);
+    rect(ctx, "#edbc90", x - 4, y - 19, 8, 3);
+    if (hot) steam(ctx, x - 21, y - 17, time);
+  }
+
+  function pantryJar(ctx, x, y, type) {
+    const tea = type === "teaTin";
+    const shade = tea ? "#447d78" : "#b86e55";
+    const light = tea ? "#85b298" : "#eaa96c";
+    rect(ctx, "#543749", x - 12, y - 13, 24, 25);
+    rect(ctx, shade, x - 10, y - 11, 20, 22);
+    rect(ctx, light, x - 9, y - 8, 3, 17);
+    rect(ctx, "#f6d6a7", x - 6, y - 3, 14, 9);
+    if (tea) {
+      pixelPolygon(ctx, "#548269", [[x - 2, y + 3], [x, y - 2], [x + 5, y - 1], [x + 3, y + 4]]);
+      rect(ctx, "#305f54", x + 1, y + 1, 1, 4);
+    } else {
+      pixelPolygon(ctx, "#c38256", [[x + 1, y - 1], [x + 6, y + 2], [x + 4, y + 5], [x - 2, y + 5], [x - 3, y + 2]]);
+      rect(ctx, "#f6b36c", x - 1, y + 1, 4, 2);
+    }
+    rect(ctx, "#694653", x - 12, y - 16, 24, 6);
+    rect(ctx, "#e9c095", x - 10, y - 15, 20, 2);
+    rect(ctx, "#dca37e", x - 9, y - 12, 18, 1);
+  }
+
+  function teaCup(ctx, x, y, time, variant, hot = true) {
+    const tint = /coffee/i.test(variant || "") ? "#916357" : /milk/i.test(variant || "") ? "#d7a887"
+      : /柚|honey|yuzu/i.test(variant || "") ? "#f2ba71"
+      : /花|flower|mint/.test(variant || "") ? "#b4c8a0" : /apple|cinnamon/i.test(variant || "") ? "#bd7662" : "#ca957e";
+    rect(ctx, "rgba(58,31,49,.29)", x - 21, y + 12, 43, 3);
+    polygon(ctx, "#83565e", x - 21, y + 5, x + 21, y + 5, x + 16, y + 13, x - 15, y + 13);
+    rect(ctx, "#eac8a9", x - 18, y + 5, 37, 5);
+    rect(ctx, "#fbdfbb", x - 11, y + 9, 25, 2);
+    rect(ctx, "#825863", x + 12, y - 10, 9, 4);
+    rect(ctx, "#825863", x + 18, y - 8, 4, 9);
+    rect(ctx, "#825863", x + 11, y, 10, 4);
+    rect(ctx, "#e5b593", x + 13, y - 8, 7, 2);
+    polygon(ctx, "#694655", x - 16, y - 12, x + 15, y - 12, x + 12, y + 4,
+      x + 8, y + 8, x - 9, y + 8, x - 13, y + 4);
+    polygon(ctx, "#fcdfb0", x - 14, y - 11, x + 13, y - 11, x + 10, y + 4,
+      x + 7, y + 6, x - 8, y + 6, x - 11, y + 3);
+    rect(ctx, tint, x - 13, y - 11, 25, 4);
+    rect(ctx, "#ffe8c2", x - 12, y - 11, 21, 1);
+    rect(ctx, "#b2777f", x - 9, y, 3, 2);
+    rect(ctx, "#b2777f", x - 4, y + 1, 2, 2);
+    rect(ctx, "#b2777f", x + 1, y, 3, 2);
+    if (/apple/i.test(variant || "")) {
+      polygon(ctx, "#9f675c", x + 4, y - 7, x + 12, y - 16, x + 15, y - 15, x + 7, y - 7);
+      rect(ctx, "#e5a779", x + 11, y - 15, 4, 1);
+    }
+    if (hot) steam(ctx, x, y - 15, time);
+  }
+
+  function bread(ctx, x, y, toast, recipe, variant) {
+    if (toast) {
+      rect(ctx, "#74525d", x - 22, y + 7, 45, 4);
+      rect(ctx, "#dfb993", x - 19, y + 7, 39, 2);
+      polygon(ctx, "#633d45", x - 16, y - 8, x - 10, y - 16, x + 9, y - 16,
+        x + 17, y - 8, x + 15, y + 8, x - 16, y + 8);
+      polygon(ctx, "#e7a872", x - 14, y - 8, x - 9, y - 14, x + 8, y - 14,
+        x + 15, y - 7, x + 13, y + 6, x - 14, y + 6);
+      rect(ctx, "#f9dab0", x - 10, y - 8, 20, 10);
+      const berryTop = !/apple|苹果|柚/i.test(recipe || "");
+      for (let i = -1; i <= 1; i++) {
+        const center = x + i * 7;
+        rect(ctx, berryTop ? "#b45b68" : "#db9b68", center - 2, y - 7 + Math.abs(i), 5, 5);
+        rect(ctx, berryTop ? "#f4908c" : "#f9cd83", center - 1, y - 7 + Math.abs(i), 3, 2);
+      }
+      if (/powder/.test(variant || "")) {
+        for (let i = 0; i < 6; i++) {
+          rect(ctx, "#fff2db", x - 10 + i * 4, y - Math.round(hash(i) * 7), 2, 1);
+        }
+      }
+      return;
+    }
+    polygon(ctx, "#74424a", x - 21, y + 7, x - 19, y - 3, x - 12, y - 10, x + 10, y - 12,
+      x + 19, y - 6, x + 23, y + 4, x + 16, y + 9, x - 15, y + 9);
+    polygon(ctx, "#d29063", x - 19, y + 6, x - 16, y - 3, x - 11, y - 8, x + 9, y - 10,
+      x + 16, y - 5, x + 20, y + 4, x + 14, y + 7, x - 15, y + 7);
+    for (let i = -1; i <= 1; i++) {
+      polygon(ctx, "#f5c18a", x + i * 9 - 5, y - 1, x + i * 9 - 2, y - 7,
+        x + i * 9 + 1, y - 7, x + i * 9 - 1, y - 1);
+    }
+    rect(ctx, "#f0ae78", x - 14, y + 4, 29, 2);
+  }
+
+  function apple(ctx, x, y) {
+    pixelPolygon(ctx, "#6b3c50", [[x - 11, y + 3], [x - 12, y - 4], [x - 7, y - 10],
+      [x, y - 8], [x + 7, y - 10], [x + 12, y - 5], [x + 11, y + 4],
+      [x + 5, y + 10], [x - 6, y + 10]]);
+    pixelPolygon(ctx, "#ce756a", [[x - 9, y + 2], [x - 10, y - 4], [x - 6, y - 8],
+      [x, y - 6], [x + 7, y - 8], [x + 10, y - 4], [x + 9, y + 4], [x + 4, y + 8], [x - 5, y + 8]]);
+    rect(ctx, "#f5a083", x - 6, y - 4, 2, 5);
+    rect(ctx, "#74524d", x - 1, y - 15, 2, 8);
+    rect(ctx, "#699176", x + 1, y - 13, 7, 3);
+  }
+
+  function flowerVase(ctx, x, y, herb = false) {
+    const stalks = ["#7b9879", "#4f7966", "#a4ae83"];
+    for (let i = -2; i <= 2; i++) {
+      const top = y - 17 - ((i + 4) * 7 % 9);
+      const cx = x + i * 6;
+      polygon(ctx, stalks[(i + 3) % stalks.length], x - 1 + i, y, cx - 1, top,
+        cx + 1, top, x + 1 + i, y);
+      rect(ctx, stalks[(i + 5) % stalks.length], cx - 4, top + 7, 6, 3);
+      if (herb) {
+        rect(ctx, "#a3b98b", cx - 4, top, 8, 3);
+        rect(ctx, "#789d79", cx - 2, top - 2, 5, 7);
+      } else {
+        const color = i % 2 ? "#f4b2a4" : "#f4cc91";
+        rect(ctx, color, cx - 4, top, 9, 3);
+        rect(ctx, color, cx - 1, top - 3, 3, 9);
+        rect(ctx, "#fcdda7", cx, top, 2, 2);
+      }
+    }
+    polygon(ctx, "#563b53", x - 10, y - 3, x + 10, y - 3, x + 13, y + 2,
+      x + 9, y + 15, x - 9, y + 15, x - 13, y + 2);
+    polygon(ctx, herb ? "#a97869" : "#8a9fa1", x - 8, y - 2, x + 8, y - 2,
+      x + 11, y + 2, x + 8, y + 13, x - 8, y + 13, x - 11, y + 2);
+    rect(ctx, herb ? "#e3ab88" : "#b1c1b3", x - 8, y, 2, 9);
+    rect(ctx, "#e1b897", x - 8, y + 7, 16, 2);
+  }
+
+  function tray(ctx, x, y) {
+    pixelPolygon(ctx, "#513646", [[x - 24, y - 4], [x + 24, y - 4],
+      [x + 24, y + 4], [x + 18, y + 10], [x - 18, y + 10], [x - 24, y + 4]]);
+    rect(ctx, "#b68072", x - 21, y - 1, 42, 4);
+    rect(ctx, "#dca486", x - 16, y + 3, 32, 2);
+    rect(ctx, "#e1a88a", x - 22, y - 6, 4, 6);
+    rect(ctx, "#e1a88a", x + 19, y - 6, 4, 6);
+  }
+
+  function cashBox(ctx, x, y) {
+    rect(ctx, ink, x - 22, y - 13, 44, 28);
+    rect(ctx, "#895452", x - 20, y - 10, 40, 23);
+    rect(ctx, "#ce9579", x - 20, y - 14, 40, 5);
+    rect(ctx, "#e3ac87", x - 17, y - 12, 34, 1);
+    rect(ctx, "#70424c", x - 19, y, 38, 10);
+    rect(ctx, "#e8bf91", x - 6, y - 1, 12, 7);
+    rect(ctx, "#805658", x - 2, y + 1, 4, 3);
+    for (let i = 0; i < 2; i++) {
+      rect(ctx, "#805355", x - 19 + i * 30, y + 4, 6, 6);
     }
   }
 
-  function drawProp(ctx, prop, x, y, frame) {
+  function cafeKey(ctx, x, y) {
+    pixelPolygon(ctx, "#67475e", [[x - 14, y - 1], [x - 7, y - 8], [x + 2, y - 8],
+      [x + 6, y - 4], [x + 17, y - 4], [x + 17, y + 4], [x + 6, y + 4],
+      [x + 1, y + 8], [x - 8, y + 8]]);
+    rect(ctx, "#d6a46e", x, y - 2, 15, 5);
+    rect(ctx, "#ffd98f", x + 1, y - 2, 14, 2);
+    rect(ctx, "#e4ac70", x + 10, y + 3, 4, 4);
+    rect(ctx, "#e4ac70", x + 5, y + 3, 2, 3);
+    rect(ctx, "#f5c482", x - 8, y - 6, 9, 12);
+    rect(ctx, "#f5c482", x - 11, y - 3, 15, 6);
+    rect(ctx, "#67475e", x - 6, y - 2, 5, 4);
+  }
+
+  function cafeWindow(ctx, x, y, prop, frame) {
+    const w = Math.min(112, prop.w || 76);
+    const h = Math.min(102, prop.h || 80);
+    const left = x - w / 2;
+    const top = y - h / 2;
+    const weather = frame.flags.shop?.weather;
+    const misted = prop.kind === "windowMist" && !prop.clear || weather === "mist";
+    const glass = weather === "rain" ? "rgba(105,148,175,.38)" : "rgba(251,202,148,.24)";
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(left, top, w, h);
+    ctx.clip();
+    rect(ctx, glass, left, top, w, h);
+    if (misted) {
+      for (let i = 0; i < 23; i++) {
+        const offset = hash(i * 13);
+        const line = top + hash(i * 17) * h;
+        rect(ctx, i % 3 ? "rgba(240,232,214,.38)" : "rgba(210,216,214,.46)", left + offset * w * .78,
+          line, 14 + hash(i * 7) * w * .48, 2 + hash(i) * 7);
+      }
+    } else if (weather === "rain") {
+      for (let i = 0; i < 14; i++) {
+        const drop = top + (hash(i * 29) * h + frame.time * (28 + i % 3 * 8)) % h;
+        const column = left + hash(i * 27) * w;
+        rect(ctx, "rgba(204,232,242,.49)", column, drop, 1, 8);
+        rect(ctx, "rgba(148,182,203,.38)", column - 1, drop + 6, 1, 5);
+      }
+    } else {
+      for (let stripe = 0; stripe < 3; stripe++) {
+        const px = left + 9 + stripe * 14;
+        polygon(ctx, "rgba(255,226,174,.17)", px, top, px + 6, top,
+          px + 33, top + h, px + 26, top + h);
+      }
+      if (prop.clear) sparkle(ctx, x + w / 3, y - h / 4, 3, "#fce2ac");
+    }
+    rect(ctx, "#82574f", left, top, w, 4);
+    rect(ctx, "#6d4749", left, top + h - 4, w, 4);
+    rect(ctx, "#82574f", left, top, 4, h);
+    rect(ctx, "#82574f", left + w - 4, top, 4, h);
+    rect(ctx, "#936155", x - 2, top, 4, h);
+    rect(ctx, "#936155", left, top + h * .61, w, 3);
+    rect(ctx, "#cb947b", left + 5, top + 4, w - 11, 1);
+    ctx.restore();
+    rect(ctx, "#553947", left - 4, top + h, w + 8, 5);
+    rect(ctx, "#be8a6f", left - 4, top + h, w + 8, 2);
+  }
+
+  function chapterDetails(ctx, scene, frame, ground) {
+    const shop = frame.flags.shop;
+    if (frame.id === "morningMarket") {
+      for (let i = 0; i < 8; i++) {
+        const x = 28 + (scene.width - 54) * hash(i + 19);
+        const y = ground + 9 + hash(i * 10) * 48;
+        rect(ctx, "rgba(122,147,155,.28)", x - 18, y, 36, 3);
+        rect(ctx, "rgba(193,197,178,.39)", x - 13, y + 1, 21, 1);
+        if ((frame.time * 1.5 + i * .31) % 3 < .18) {
+          rect(ctx, "rgba(212,207,180,.63)", x - 7, y - 3, 9, 1);
+        }
+      }
+    }
+    if (frame.id !== "cafeShop" || !shop?.decor) return;
+    if (shop.decor.plants) {
+      flowerVase(ctx, 280, 353, true);
+      flowerVase(ctx, 325, 351, true);
+    }
+    if (shop.decor.lantern) {
+      rect(ctx, "#765265", 235, 166, 2, 102);
+      paperLantern(ctx, 236, 278, "#e5a77d", shop.phase !== "ready", "star");
+    }
+    if (shop.decor.seat) {
+      bench(ctx, 350, 509, 64);
+      rect(ctx, "#b78184", 325, 506, 45, 4);
+      rect(ctx, "#f2ba91", 330, 506, 13, 1);
+    }
+  }
+
+  function sceneEffect(ctx, frame) {
+    const effect = frame.effect;
+    if (!effect || !Number.isFinite(effect.x) || !Number.isFinite(effect.y)) return;
+    const age = frame.time ? Math.max(0, frame.time - effect.time) : .12;
+    if (age > .55) return;
+    ctx.save();
+    ctx.globalAlpha = 1 - age / .58;
+    const x = effect.x;
+    const y = effect.y;
+    if (effect.kind === "walk") {
+      const width = 18 + age * 18;
+      rect(ctx, "#fee0ae", x - width / 2, y - 1, width, 1);
+      rect(ctx, "#d3a58d", x - width / 3, y + 2, width * .67, 1);
+    } else if (effect.kind === "reject") {
+      const height = 4 + age * 9;
+      rect(ctx, "#f6aa9c", x - 15, y - height, 2, 6);
+      rect(ctx, "#f6aa9c", x + 13, y - height, 2, 6);
+    } else {
+      for (let i = 0; i < 5; i++) {
+        const angle = i * Math.PI * .4;
+        const step = 15 + age * (29 + i * 4);
+        sparkle(ctx, x + Math.sin(angle) * step, y + Math.cos(angle) * step,
+          i % 2 ? 2 : 3, effect.kind === "brew" ? "#ffe7b9" : "#fff0bb");
+      }
+    }
+    ctx.restore();
+  }
+
+  function sceneNotice(ctx, frame) {
+    const notice = frame.notice;
+    if (!notice) return;
+    const { x, y, progress } = notice;
+    const lift = frame.time ? Math.floor(progress * 6) : 0;
+    const top = y - 101 - lift;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, progress * 12 + .25, (1 - progress) * 4));
+    for (const [dx, dy, size] of [[-7, 3, 2], [-1, 0, 3], [6, -2, 3]]) {
+      rect(ctx, "#593d4c", x + dx - 1, top + dy - 1, size + 2, size + 2);
+      rect(ctx, "#ffe5b6", x + dx, top + dy, size, size);
+    }
+    ctx.restore();
+  }
+
+  function glowProp(ctx, prop, x, y, frame) {
+    const hinted = frame.hints.includes(prop.id);
+    if (!prop.glow && !hinted) return;
+    const pulse = 0.19 + (1 + Math.sin(frame.time * 4)) * 0.08;
+    glow(ctx, x, y, Math.max(26, Math.min(54, (prop.w || 40) * 0.8)), "251,191,121", pulse);
+    if (!hinted) return;
+
+    const edgeX = Math.max(18, Math.min(39, (prop.w || 38) / 2 + 3));
+    const edgeY = Math.max(15, Math.min(34, (prop.h || 32) / 2 + 3));
+    const left = x - edgeX;
+    const top = y - edgeY;
+    const right = x + edgeX;
+    const bottom = y + edgeY;
+    rect(ctx, "#593b4b", left - 1, top - 1, 9, 4);
+    rect(ctx, "#593b4b", left - 1, top - 1, 4, 8);
+    rect(ctx, "#593b4b", right - 7, bottom - 2, 9, 4);
+    rect(ctx, "#593b4b", right - 2, bottom - 6, 4, 8);
+    rect(ctx, "#ffe0a6", left, top, 7, 2);
+    rect(ctx, "#eab581", left, top + 2, 2, 4);
+    rect(ctx, "#eab581", right - 6, bottom - 1, 7, 2);
+    rect(ctx, "#ffe0a6", right - 1, bottom - 5, 2, 4);
+  }
+
+  function drawProp(ctx, prop, x, y, frame, slopeLight) {
     const kind = prop.kind;
+    if (frame.id === "slope" && prop.id === "bakerySign") {
+      if (slopeLight > 0 && frame.hints.includes(prop.id)) glowProp(ctx, prop, x, y, frame);
+      slopeDirectionSign(ctx, x, y, slopeLight, prop.face ?? "面包铺");
+      return;
+    }
+    if (frame.id === "cafe" && prop.id === "order") {
+      if (frame.cafeOpening?.phase !== "letter") glowProp(ctx, prop, x, y, frame);
+      cafeOrder(ctx, x, y, frame.cafeOpening);
+      return;
+    }
     glowProp(ctx, prop, x, y, frame);
+    if (kind === "lampPull") return;
     if (kind in people) {
       person(ctx, kind, x, y + 32, frame, x > frame.player.x ? -1 : 1);
+      if (prop.served) sparkle(ctx, x + 18, y - 23, 3, "#ffdba1");
       return;
     }
     if (kind.endsWith("Lantern")) {
@@ -1059,6 +1631,20 @@
     }
     switch (kind) {
       case "order": case "pattern": paper(ctx, x, y, kind); break;
+      case "window": case "windowMist": cafeWindow(ctx, x, y, prop, frame); break;
+      case "teaTin": case "honeyJar": pantryJar(ctx, x, y, kind); break;
+      case "teaCup": case "warmCup": teaCup(ctx, x, y, frame.time, prop.recipe || prop.variant); break;
+      case "kettle":
+        kettle(ctx, x, y, frame.time, Boolean(prop.hot || frame.flags.ch2TeaSteeped ||
+          frame.flags.shop?.phase === "open"));
+        break;
+      case "bread": bread(ctx, x, y, false); break;
+      case "toast": case "sweetToast": bread(ctx, x, y, true, prop.recipe || prop.variant, prop.variant); break;
+      case "apple": apple(ctx, x, y); break;
+      case "flowerVase": flowerVase(ctx, x, y); break;
+      case "servingTray": tray(ctx, x, y); break;
+      case "cashBox": cashBox(ctx, x, y); break;
+      case "cafeKey": cafeKey(ctx, x, y); break;
       case "cake": cake(ctx, x, y); break;
       case "slice": cake(ctx, x, y, true); break;
       case "box": cakeBox(ctx, x, y); break;
@@ -1084,7 +1670,17 @@
       case "strawberry": berry(ctx, x - 5, y, 0.83); break;
       case "ladder": ladder(ctx, x, y, prop.w || 90, prop.h || 42); break;
       case "ladderSlot": ladder(ctx, x, y, prop.w || 38, prop.h || 105, true); break;
-      case "basket": basket(ctx, x, y); break;
+      case "basket":
+        basket(ctx, x, y);
+        if (prop.filled > 0) {
+          for (let i = 0; i < Math.min(prop.filled, 5); i++) {
+            const px = x - 13 + i * 6;
+            const py = y - 3 - Math.round(hash(i + 4) * 6);
+            rect(ctx, ["#dc917e", "#e9bd8a", "#b48775"][i % 3], px, py, 6, 5);
+            rect(ctx, "#edc39b", px + 1, py, 3, 1);
+          }
+        }
+        break;
       case "tram": tram(ctx, x, y, prop.w, prop.h, Boolean(frame.tramOffset)); break;
       case "route": {
         board(ctx, x, y, 63, 44);
@@ -1121,21 +1717,29 @@
         plate(ctx, x, y);
         if (prop.id === "noPlate" && frame.flags.feastDone) cake(ctx, x, y - 6, true);
         break;
-      case "sign": board(ctx, x, y, 63, 26, prop.label.slice(0, 5), true); break;
+      case "sign":
+        if (frame.id === "cafe") cafeSign(ctx, x, y, prop.face, frame.cafeOpening);
+        else board(ctx, x, y, 63, 26, prop.label.slice(0, 5), true);
+        break;
       default: board(ctx, x, y, 31, 24); break;
     }
   }
 
   function ambient(ctx, frame, width) {
-    const warm = frame.id === "cafe" || frame.flags.lanternsLit || frame.flags.feastStarted;
-    const count = frame.id === "slope" ? 28 : 17;
+    const morning = Boolean(morningScenes[frame.id]);
+    const weather = frame.flags.shop?.weather;
+    const warm = frame.id === "cafe" || (morning && weather !== "rain") ||
+      frame.flags.lanternsLit || frame.flags.feastStarted;
+    const count = frame.id === "slope" ? 28 : morning ? 13 : 17;
     for (let i = 0; i < count; i++) {
-      const phase = frame.time * (8 + hash(i + 2) * 9);
+      const wind = weather === "breeze" ? 8 : 0;
+      const phase = frame.time * (8 + wind + hash(i + 2) * 9);
       const x = (hash(i * 17) * width + phase + Math.sin(frame.time * 0.8 + i) * 15) % width;
       const y = 115 + (hash(i * 19 + 1) * 412 + phase * 0.56) % 412;
       const flicker = (Math.sin(frame.time * 1.8 + i * 2.33) + 1) * 0.44 + 0.08;
       ctx.globalAlpha = flicker;
-      const color = frame.id === "slope" ? "#ffc1bf" : warm ? "#ffcf91" : "#e3acac";
+      const color = frame.id === "slope" ? "#ffc1bf" : morning && weather === "rain" ? "#b8c9da"
+        : warm ? "#ffcf91" : "#e3acac";
       if (i % 9 === 0) sparkle(ctx, x, y, 2, color);
       else rect(ctx, color, x, y, i % 3 ? 2 : 3, i % 3 ? 2 : 1);
     }
@@ -1146,7 +1750,14 @@
     const theme = themes[frame.id] || themes.slope;
     const camera = Math.round(frame.camera || 0);
     const cameraY = Math.round(frame.cameraY || 0);
-    const background = backdrop(frame.id, theme, Boolean(frame.flags.feastStarted));
+    const slopeLight = frame.id === "slope" ? slopeLampBrightness(frame) : 0;
+    if (frame.id !== "slope") slopeLampWasLit = null;
+    const morning = Boolean(morningScenes[frame.id]);
+    if (morning || (frame.id === "feast" && frame.flags.feastDone)) loadMorningAtlas();
+    const shop = morning ? frame.flags.shop : null;
+    const layout = sceneAtlas(frame.id, shop);
+    const backgroundWidth = morning && scene.width <= VIEW_WIDTH ? VIEW_WIDTH : 560;
+    const background = backdrop(frame.id, theme, Boolean(frame.flags.feastStarted), layout, backgroundWidth, shop);
     const cameraSpan = Math.max(1, scene.width - VIEW_WIDTH);
     const parallax = Math.round(camera / cameraSpan * (background.width - VIEW_WIDTH));
     const finale = frame.id === "feast" && frame.flags.feastDone;
@@ -1170,11 +1781,14 @@
 
     ctx.save();
     ctx.translate(-camera, -cameraY);
-    ctx.drawImage(foreground(scene, frame, theme), 0, 0);
+    ctx.drawImage(foreground(scene, frame, theme, Boolean(layout)), 0, 0);
     const ground = scene.ground || 525;
-    if (frame.id === "slope") {
+    if (morning) chapterDetails(ctx, scene, frame, ground);
+    if (frame.id === "cafe") {
+      cafeThreshold(ctx);
+    } else if (frame.id === "slope") {
       lamp(ctx, 129, ground, 114, Boolean(frame.flags.cakeRecovered));
-      lamp(ctx, 641, 423, 92, Boolean(frame.flags.cakeRecovered));
+      slopeRightLight(ctx, slopeLight);
     } else if (frame.id === "terminus") {
       lamp(ctx, 58, ground, 128, frame.flags.reunionLit);
       lamp(ctx, 409, ground, 116, frame.flags.reunionLit);
@@ -1189,7 +1803,7 @@
       if (drag?.id === prop.id) continue;
       if (riding && (prop.kind === "driver" || prop.id === "pieBasket")) continue;
       const x = prop.x + (prop.kind === "tram" ? frame.tramOffset || 0 : 0);
-      drawProp(ctx, prop, Math.round(x), Math.round(prop.y), frame);
+      drawProp(ctx, prop, Math.round(x), Math.round(prop.y), frame, slopeLight);
     }
     const player = frame.player;
     if (!riding) person(ctx, "player", player.x, player.y, frame, player.facing, player.moving);
@@ -1199,8 +1813,14 @@
     }
     if (drag) {
       const prop = frame.props.find((item) => item.id === drag.id);
-      if (prop) drawProp(ctx, prop, Math.round(drag.x), Math.round(drag.y), frame);
+      if (prop) drawProp(ctx, prop, Math.round(drag.x), Math.round(drag.y), frame, slopeLight);
     }
+    if (frame.id === "slope") {
+      const pull = frame.props.find((prop) => prop.id === "slopeLamp");
+      slopeLampRing(ctx, pull?.x ?? 642, pull?.y ?? 350, frame, slopeLight);
+    }
+    sceneEffect(ctx, frame);
+    sceneNotice(ctx, frame);
     ambient(ctx, frame, scene.width);
     ctx.restore();
 

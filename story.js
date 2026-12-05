@@ -2,16 +2,19 @@
   "use strict";
 
   const ground = 525;
+  const cafeSignX = 60;
   const prop = (id, label, kind, x, y, options = {}) => ({ id, label, kind, x, y, ...options });
   const target = (ids, text) => ({ ids, text });
   const speak = (api, speaker, text, done) => api.say([[speaker, text]], done);
 
-  const orderText = "一份草莓奶油蛋糕，送到旧钟楼。记得多带几把叉子。\n\n纸角画着一颗五角星，右上角缺了一小截。";
+  const orderMessage = "一份草莓奶油蛋糕，\n送到旧钟楼。\n记得多带几把叉子。";
+  const orderText = `${orderMessage}\n\n纸角画着一颗五角星，右上角缺了一小截。`;
   const basketText = "老周，我先去终点站占桌。苹果派在篮子里，第一口给你。\n——陈姨";
   const routeText = "站台 → 花圃 → 石桥 → 终点站\n\n车库和回车道都是支线。过石桥前，要先经过花圃。";
   const patternText = "纸样上画着灯铺的左窗、拱门和右边的低钩。弯月应映在左窗上。\n\n小禾把矮凳搬到了右边。她站上去，刚好够到低钩。";
   const drawingText = "画上是旧钟楼和一张排满餐具的长桌。右下角那颗五角星缺了一小截，和第一张订单上的记号一样。";
-  const receiptText = "等我当上店长，晚饭钟一响，就请整条街的人一起吃草莓蛋糕。\n\n小诺　（旁边画着一颗缺角的小星星）";
+  const receiptMessage = "等我当上店长，晚饭钟一响，就请整条街的人一起吃草莓蛋糕。\n\n小诺";
+  const receiptText = `${receiptMessage}　（旁边画着一颗缺角的小星星）`;
 
   const cafe = {
     chapter: "序章",
@@ -19,24 +22,32 @@
     width: 560,
     ground,
     spawn: [180, ground],
-    objective(f) {
-      if (!f.cafeTurned) return "翻过门口的营业牌";
-      if (!f.orderRead) return "点开门缝下的订单";
+    signNearby(x) { return Math.abs(x - cafeSignX) <= 34; },
+    objective(f, opening, nearby) {
+      if (opening) return opening.phase === "flip" ? "等营业牌翻过去" : "留意门缝";
+      if (!f.cafeTurned) return nearby ? "长按门口的营业牌" : "走到门口的营业牌旁";
+      if (!f.orderRead) return "点开地上的信封";
       if (!f.packed) return "把草莓奶油蛋糕拖进纸盒";
       if (!f.forks) return "点叉子筒，多带几把叉子";
       return "从店门出去，追上玉桂狗";
     },
-    hint(f) {
-      if (!f.cafeTurned) return target(["sign"], "点一下门旁的营业牌，小诺会把它翻到打烊的一面。");
-      if (!f.orderRead) return target(["order"], "点地上的折纸，看看第一张订单写了什么。");
+    hint(f, nearby) {
+      if (!f.cafeTurned) return target(["sign"], nearby ? "按住营业牌，等进度条填满。" : "点牌子或它旁边的地面，让小诺先走到牌子旁。");
+      if (!f.orderRead) return target(["order"], "点地上的信封，放大后再点封蜡拆信。");
       if (!f.packed) return target(["cake", "box"], "把草莓蛋糕拖到柜台右边打开的纸盒上，再松手。");
       if (!f.forks) return target(["forks"], "点纸盒右边的叉子筒，把几把叉子装进袋子里。");
       return target(["exit"], "点最右边的店门，沿着街口追过去。");
     },
-    props(f) {
+    props(f, opening, nearby) {
+      const turned = f.cafeTurned || opening?.phase === "letter";
       return [
-        prop("sign", f.cafeTurned ? "打烊牌" : "营业牌", "sign", 60, 380, { w: 68, h: 42, showLabel: !f.cafeTurned }),
-        ...(!f.orderRead && f.cafeTurned ? [prop("order", "门缝下的订单", "order", 113, 491, { glow: true, showLabel: true })] : []),
+        prop("sign", turned ? "打烊牌" : nearby ? "长按营业牌" : "走近营业牌", "sign", cafeSignX, 380, {
+          w: 68, h: 42, face: turned ? "打烊" : "营业", hold: !turned && !opening,
+          remote: !turned, showLabel: !turned && !opening, approach: [57, ground],
+        }),
+        ...(!f.orderRead && turned ? [prop("order", "查看信封", "order", 135, 521, {
+          interactive: !opening, remote: true, glow: !opening, showLabel: !opening,
+        })] : []),
         ...(!f.packed ? [prop("cake", "草莓奶油蛋糕", "cake", 230, 437, { w: 62, h: 58, draggable: f.orderRead })] : []),
         prop("box", f.packed ? "装好的蛋糕盒" : "打开的纸盒", "box", 320, 437, { w: 66, h: 48, drop: !f.packed }),
         prop("forks", "叉子筒", "forks", 409, 438, { w: 47, h: 56 }),
@@ -49,17 +60,15 @@
       if (id === "sign") {
         if (f.cafeTurned) {
           speak(api, "小诺", "明天早点开门，给外婆的老客人留一张桌。");
-        } else {
-          f.cafeTurned = true;
-          api.refresh();
-          api.feedback("一张折起来的纸从门缝滑进来。");
-        }
+        } else api.playCafeOpening();
       }
       if (id === "order") {
-        api.note("order", "送往旧钟楼的订单", orderText);
-        speak(api, "订单", orderText, () => {
-          f.orderRead = true;
-          api.refresh();
+        api.readPaper({
+          title: "订单", message: orderMessage, sealed: true, star: true, action: "收好订单",
+          done: () => {
+            api.note("order", "送往旧钟楼的订单", orderText);
+            f.orderRead = true;
+          },
         });
       }
       if (id === "cake" || id === "box") {
@@ -110,6 +119,10 @@
     return f.petalsLow && f.petalsUp;
   }
 
+  function slopeLampLit(f) {
+    return f.slopeLampLit ?? Boolean(f.cakeRecovered);
+  }
+
   const slope = {
     chapter: "第一关",
     title: "樱花坡的草莓",
@@ -119,7 +132,10 @@
     objective(f) {
       if (!checkedSlope(f)) return "拨开岔口的两处落花，找到草莓的去向";
       if (!f.ladderSet) return "拖动木梯，让梯脚和梯头对上标记";
-      if (f.cakeRecovered) return "沿着亮起的路牌去面包铺";
+      if (f.cakeRecovered) {
+        if (!slopeLampLit(f)) return f.slopeUp ? "想办法照亮露台下的路牌" : "回露台看看怎么点亮路灯";
+        return f.slopeUp ? "沿木梯回到坡道" : "沿着「面包铺」路牌继续走";
+      }
       if (!f.slopeUp) return "点搭好的木梯，爬上露台";
       if (!f.dogComfort) return "到栏边接回玉桂狗";
       return "扣紧蛋糕盒的盖子";
@@ -130,7 +146,16 @@
           "划开低巷口和石阶下的落花。草莓沾着奶油，爪印往石阶上去了。");
       }
       if (!f.ladderSet) return target(["ladder", "ladderSlot"], "把坡脚的木梯拖到露台下面。上面的挂钩和下面的凹槽会吸住梯子。");
-      if (f.cakeRecovered) return target(["bakerySign"], "点亮起的「面包铺」路牌，沿坡继续走。");
+      if (f.cakeRecovered) {
+        if (!slopeLampLit(f)) {
+          return f.slopeUp
+            ? target(["slopeLamp"], "栏杆尽头垂着一只小铜环。拉动它，看看灯光能照到哪里。")
+            : target(["ladder"], "从木梯回露台，看看右边灯杆的下方。");
+        }
+        return f.slopeUp
+          ? target(["ladder"], "点搭好的木梯，回到亮起来的路牌旁。")
+          : target(["bakerySign"], "点灯下的「面包铺」路牌，沿坡继续走。");
+      }
       if (!f.slopeUp) return target(["ladder"], "木梯已经扣好，点它就能上露台。");
       if (!f.dogComfort) return target(["terraceDog"], "玉桂狗在栏边抱着蛋糕盒。点它，让小诺蹲下来。");
       return target(["lid"], "点玉桂狗旁边的盒盖，把盒子扣好。");
@@ -150,6 +175,7 @@
       return f.slopeUp ? -65 : 0;
     },
     props(f) {
+      const lit = slopeLampLit(f);
       return [
         prop("petalsLow", f.petalsLow ? "低巷的落花湿痕" : "低巷的落花", "blossoms", 102, 495, { w: 68, h: 49, swipe: !f.petalsLow }),
         prop("petalsUp", f.petalsUp ? "奶油草莓和爪印" : "石阶下的落花", f.petalsUp ? "strawberry" : "blossoms", 241, 472, { w: 68, h: 52, swipe: !f.petalsUp, glow: f.petalsUp }),
@@ -163,7 +189,13 @@
           prop("terraceDog", "抱住蛋糕盒的玉桂狗", "dog", 563, 398, { w: 55, h: 52, approach: f.slopeUp ? [550, 423] : [473, ground] }),
           prop("lid", "露台栏边的盒盖", "boxLid", 624, 406, { w: 47, h: 49, glow: f.dogComfort, approach: f.slopeUp ? [606, 423] : [473, ground] }),
         ] : []),
-        prop("bakerySign", f.cakeRecovered ? "前往面包铺" : "黑暗里的路牌", "sign", 601, 479, { w: 69, h: 47, glow: f.cakeRecovered, showLabel: f.cakeRecovered }),
+        ...(f.slopeUp ? [prop("slopeLamp", "路灯下的小铜环", "lampPull", 642, 350, {
+          w: 52, h: 54, approach: [605, 423], lit, interactive: !lit,
+          glow: !lit && (f.cakeRecovered || f.noticedDarkSign),
+        })] : []),
+        prop("bakerySign", lit ? "前往面包铺" : "黑暗里的路牌", "sign", 601, 479, {
+          w: 69, h: 47, lit, face: lit ? "面包铺" : "", showLabel: lit,
+        }),
       ];
     },
     act(id, api) {
@@ -188,11 +220,16 @@
           return;
         }
         if (f.slopeUp) {
-          f.slopeUp = false;
-          api.move(474, ground, () => api.refresh());
+          api.move(474, ground, () => {
+            f.slopeUp = false;
+            api.refresh();
+            if (f.cakeRecovered && slopeLampLit(f)) api.save({ silent: true });
+          });
         } else {
-          f.slopeUp = true;
-          api.move(522, 423, () => api.refresh());
+          api.move(522, 423, () => {
+            f.slopeUp = true;
+            api.refresh();
+          });
         }
       }
       if (id === "terraceDog") {
@@ -210,18 +247,30 @@
           api.feedback(f.slopeUp ? "先过去看看还抱着盒子的玉桂狗。" : "盒盖在露台上。");
           return;
         }
+        f.slopeLampLit ??= false;
         f.cakeRecovered = true;
-        f.slopeUp = false;
         f.dogFollowing = true;
-        api.move(513, ground, () => {
-          api.save();
-          api.refresh();
-          speak(api, "小诺", "盒盖扣好啦。你的尾巴亮了！路牌上写的是「面包铺」。");
-        });
+        api.sound("snap");
+        api.refresh();
+        api.save({ silent: true });
+        api.feedback(slopeLampLit(f)
+          ? "盒盖扣紧了。玉桂狗朝木梯摇了摇尾巴。"
+          : "盒盖扣紧了。玉桂狗朝栏杆尽头的小铜环抬了抬头。");
+      }
+      if (id === "slopeLamp" && f.slopeUp && !slopeLampLit(f)) {
+        f.slopeLampLit = true;
+        api.sound("snap");
+        api.refresh();
+        api.save({ silent: true });
+        api.feedback("铜环碰了一下灯杆。路牌上的「面包铺」三个字亮了出来。");
       }
       if (id === "bakerySign") {
-        if (f.cakeRecovered) api.go("bakery");
-        else api.feedback("街灯没亮，路牌看不清。");
+        if (!slopeLampLit(f)) {
+          f.noticedDarkSign = true;
+          api.feedback("路牌藏在阴影里。栏杆尽头有一只小铜环，偶尔反一点光。");
+        } else if (!f.cakeRecovered) api.feedback("路牌写着「面包铺」。先把玉桂狗和蛋糕接下来。");
+        else if (f.slopeUp) api.feedback("灯照着木梯下的路牌。沿原路下去就能走到牌子旁。");
+        else api.go("bakery");
       }
     },
     drop(id, to, api) {
@@ -253,10 +302,12 @@
     act(id, api) {
       if (id === "basket") {
         api.note("basket", "陈姨留在餐篮的便签", basketText);
-        speak(api, "餐篮上的便签", basketText, () => {
-          api.flags.basketFound = true;
-          api.refresh();
-          api.feedback("餐篮收好了。橱窗外，夜班电车停在坡下。");
+        api.readPaper({
+          title: "餐篮上的便签", message: basketText, action: "带上餐篮",
+          done: () => {
+            api.flags.basketFound = true;
+            api.feedback("餐篮收好了。橱窗外，夜班电车停在坡下。");
+          },
         });
       }
       if (id === "tramSteps") {
@@ -426,7 +477,7 @@
         cloud: "风从拱门穿过，可以听见挂钩轻响。",
         star: "小禾站上矮凳踮起脚，还是够不到星星。",
       };
-      speak(api, "试亮", wrong.map((lamp) => observations[lamp]).join("\n"));
+      api.feedback(wrong.map((lamp) => observations[lamp]).join(" "));
       return;
     }
     f.lanternsLit = true;
@@ -570,22 +621,21 @@
     ],
     act(id, api) {
       const f = api.flags;
-      if (id === "letterCircle") speak(api, "取信格", "这个格子刻着圆圈。旧图右下角的记号有五个角。");
-      if (id === "letterFull") speak(api, "取信格", "这颗星星五个角都完整。订单上的星星有一小段断开了。");
+      if (id === "letterCircle") api.feedback("这个格子刻着圆圈。旧图右下角的记号有五个角。");
+      if (id === "letterFull") api.feedback("这颗星星五个角都完整。订单上的星星有一小段断开了。");
       if (id === "letterNotch") {
-        if (f.towerRead) {
-          speak(api, "寄存联", receiptText);
-          return;
-        }
-        api.note("receipt", "旧钟楼的寄存联", receiptText);
-        api.say([
-          ["寄存联", receiptText],
-          ["小时候的小诺", "外婆，我帮你收完盘子了。我什么时候也能当店长呀？"],
-          ["外婆", "先给你一张空订单。写一件你当上店长那天想做的事吧。"],
-          ["小诺", "我写的是请大家吃蛋糕。多带几把叉子，也是我补上去的。"],
-        ], () => {
-          f.towerRead = true;
-          api.refresh();
+        api.readPaper({ title: "旧钟楼的寄存联", message: receiptMessage, star: true, action: "收好寄存联",
+          done: f.towerRead ? undefined : () => {
+            api.note("receipt", "旧钟楼的寄存联", receiptText);
+            api.say([
+              ["小时候的小诺", "外婆，我帮你收完盘子了。我什么时候也能当店长呀？"],
+              ["外婆", "先给你一张空订单。写一件你当上店长那天想做的事吧。"],
+              ["小诺", "我写的是请大家吃蛋糕。多带几把叉子，也是我补上去的。"],
+            ], () => {
+              f.towerRead = true;
+              api.refresh();
+            });
+          },
         });
       }
       if (id === "feastSteps") {
