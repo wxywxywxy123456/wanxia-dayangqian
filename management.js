@@ -87,6 +87,7 @@
     child: {
       name: "小禾", kind: "child", favorite: ["berryToast", "appleToast"],
       arrival: "我想坐能看见窗外那棵树的位置。上回我在那儿看见一只鸟叼走了地上的线头。",
+      waiting: "窗外那只鸟又飞回来了。它嘴里还叼着一小截线呢。",
       served: "我要慢慢吃，最后一口留着看窗外。",
       return: "你还记得我不喜欢撒糖粉。上回你递给我的餐巾，我拿去叠了一颗星。",
       gift: { item: "berry", amount: 2, note: "小禾把纸星星递给小诺，说昨晚她往回走时数过，钟楼下面亮着六扇窗。其中一扇一定是咖啡馆。" },
@@ -94,6 +95,7 @@
     driver: {
       name: "老周", kind: "driver", favorite: ["milkTea", "honeyTea"],
       arrival: "离下一趟车还早，我在窗边坐一会儿。下了雨，就听雨打到棚顶的声音。",
+      waiting: "我把车停稳了才过来。还有空看看窗外。",
       served: "是这个味。喝完正好赶上下一班。",
       return: "我这回把车停稳了才来。终点站的旧钟敲起来，陈姨一听就知道我下班了。",
       gift: { item: "teaLeaf", amount: 2, note: "老周带来两份红茶叶。那是他在起始站常买的茶，列车返程空着的时候，车厢里总有这股香气。" },
@@ -101,6 +103,7 @@
     baker: {
       name: "陈姨", kind: "baker", favorite: ["appleToast", "berryToast"],
       arrival: "刚收完面包架子。今天我想坐在桌边吃点现成的。",
+      waiting: "今天把面包架擦得亮亮的，明早推门进去，准能看见自己的影子。",
       served: "这一口好。吃完我把盘子端过去。",
       return: "我给面包铺也添了两把叉子。有客人多领了一把，说要等她姐姐来了再吃。",
       gift: { item: "apple", amount: 2, note: "陈姨带了两颗苹果。她从前做派总把最薄的两片悄悄留在边上，后来才想起，边上那两片本来就是留给自己的。" },
@@ -108,6 +111,7 @@
     grandma: {
       name: "孟婆婆", kind: "grandma", favorite: ["spiceApple", "honeyTea"],
       arrival: "我在拐角穿针，把线给风吹跑了。来你这儿坐会儿，喝点热的。",
+      waiting: "小禾说要替我挑一卷灯纸，我等她吃完再问她选了哪张。",
       served: "端来时还冒着热气呢。坐在这儿的工夫，窗外天都亮了一点。",
       return: "小禾今天又拿尺子站到挂钩旁。我跟她说，下回可以做一盏不用踮脚也够得着的灯。",
       gift: { item: "honey", amount: 2, note: "孟婆婆给小诺一罐槐花蜜。灯笼纸晒好以后，她会在桌边泡一小杯蜂蜜茶，留给放学来的小禾。" },
@@ -115,6 +119,7 @@
     courier: {
       name: "送信的阿岚", kind: "courier", favorite: ["coffee", "milkTea", "honeyTea"],
       arrival: "我把剩下的信夹在包盖里。钟楼亮了以后，晚上回邮站也看得见路。",
+      waiting: "还有两步路就到邮站了。我难得可以慢慢坐会儿。",
       served: "这份正好。我把杯子留在桌角，你回头收也容易。",
       return: "昨天有人往邮筒塞了张画着纸星的便签，地址写的是这间咖啡馆。",
       gift: { item: "bread", amount: 2, note: "阿岚下班后带来两片厚吐司，夹在报纸里，还是暖的。她说今天最后一封信是给自己的。" },
@@ -187,6 +192,7 @@
   function makeOrders(shop) {
     const schedule = schedules[shop.weather].slice();
     const invitation = commissions.active(shop);
+    const alternateTaste = Math.floor((shop.day - 1) / weatherOrder.length) % 2 === 1;
     if (invitation) schedule.splice(1, invitation.orders.length, ...invitation.orders.map(order => order.guest));
     if (shop.decor.seat) {
       const available = ["courier", "baker", "driver", "grandma", "child"].find(id => !schedule.includes(id));
@@ -194,15 +200,15 @@
     }
     return schedule.map((guestId, index) => {
       const reserved = invitation?.orders[index - 1];
-      if (reserved) return { ...reserved, commission: invitation.id, served: false };
+      if (reserved) return { ...reserved, commission: invitation.id, heard: false, served: false };
       const guest = guests[guestId];
       const favorite = guest.favorite.find(id => shop.recipes.includes(id));
       const recommended = index === 0 && canRecommend(shop, shop.recommendation);
       const recipe = recommended ? shop.recommendation : index === 2 ? "tea" : favorite || "tea";
       let variant = recipes[recipe].variants[0].id;
-      if (!recommended && recipe === "honeyTea" && guestId === "grandma") variant = "full";
-      if (!recommended && recipe === "berryToast" && guestId === "baker") variant = "powder";
-      return { guest: guestId, recipe, variant, recommended, served: false };
+      if (!recommended && recipe === "honeyTea") variant = (guestId === "grandma") !== alternateTaste ? "full" : "half";
+      if (!recommended && recipe === "berryToast" && guestId === "baker" && !alternateTaste) variant = "powder";
+      return { guest: guestId, recipe, variant, recommended, heard: false, served: false };
     });
   }
 
@@ -273,6 +279,7 @@
         shop.recommendation ? `小黑板上写着「今日推荐 · ${recipes[shop.recommendation].name}」。翻牌就截止补货。` :
           "翻牌后街坊就会进门，早市补货也会截止。",
         shortage ? `备料单上还有 ${shortage} 样食材不足。` : "",
+        "今天每桌只报一次菜名和口味。",
         finances.describe(shop) + ` · 每天水电 ${finances.utilities} 枚`].filter(Boolean).join("\n"),
       stats: [{ label: dayStat(shop), value: "尚未开门" }, ...cashStats(shop).slice(0, 1)],
       items: [
@@ -326,7 +333,7 @@
     api.sound("bell");
     api.feedback(shop.recommendation && !shop.orders[0].recommended
       ? "推荐款还缺食材。街坊先从今天的菜单上挑了一份。"
-      : "门铃响了。点一位街坊，听听今天想吃什么。");
+      : "门铃响了。带小气泡的街坊在等点单，记好菜名和口味。");
   }
 
   function closeDay(api) {
@@ -554,22 +561,24 @@
       api.say([[guest.name, text]]);
       return;
     }
-    const returning = shop.visits[order.guest] > 0;
-    const request = order.recommended ? "我看了小黑板，来尝尝今天推荐的这份。\n" : "";
-    const arrival = order.arrival || (returning ? guest.return : guest.arrival);
-    const message = arrival + "\n\n" + request + (order.commission ? "委托餐点 · " : "今日想要 · ") + dishName(order.recipe, order.variant);
+    const first = !order.heard;
+    let message = guest.waiting;
+    if (first) {
+      const arrival = order.arrival || (shop.visits[order.guest] > 0 ? guest.return : guest.arrival);
+      const request = order.recommended ? "我看了小黑板，想试试这份。" : "我今天想要这份。";
+      message = arrival + "\n\n" + request + "\n" + dishName(order.recipe, order.variant);
+      order.heard = true;
+      save(api);
+    }
     api.panel({
       title: guest.name,
       text: message,
-      items: matchTray(shop, order)
-        ? [{ label: "递上托盘里的餐点", run: () => deliver(api, index) }]
-        : [{ label: "记下，去制作台", run: () => openRecipeOrKitchen(api, order.recipe) }],
+      items: [
+        { label: first ? "记好了" : "回柜台", run: api.closePanel },
+        shop.tray ? { label: "递上托盘里的餐点", run: () => deliver(api, index) }
+          : { label: "去制作台", run: () => openKitchen(api) },
+      ],
     });
-  }
-
-  function openRecipeOrKitchen(api, recipeId) {
-    if (api.flags.shop.tray || api.flags.shop.craft) openKitchen(api);
-    else openRecipe(api, recipeId);
   }
 
   function deliver(api, index) {
@@ -579,9 +588,14 @@
       api.feedback("把托盘递给还没收到餐点的街坊。");
       return false;
     }
+    if (!order.heard) {
+      openGuest(api, index);
+      return false;
+    }
     const guest = guests[order.guest];
     if (!matchTray(shop, order)) {
-      api.feedback(`${guest.name}点的是${dishName(order.recipe, order.variant)}。这份先留在托盘里。`);
+      api.closePanel();
+      api.feedback(`${guest.name}轻轻摆了摆手。这份餐点先留在托盘里。`);
       return false;
     }
     const recipe = recipes[order.recipe];
@@ -724,7 +738,7 @@
       ...garden.props(shop),
       makeProp("shopLedger", "账本", "order", 48, 423, { showLabel: true, remote: true,
         glow: Boolean(finances.owes(shop) || finances.dueRent(shop)) }),
-      makeProp("shopSupply", "补货", "basket", 128, 422, { showLabel: true, remote: true, glow: needsAid(shop) }),
+      makeProp("shopSupply", shop.phase === "ready" ? "补货" : "库存", "basket", 128, 422, { showLabel: true, remote: true, glow: needsAid(shop) }),
       makeProp("shopKitchen", "制作台", "kettle", 212, 423, { showLabel: true, remote: true }),
       makeProp("shopDog", "玉桂狗", "dog", 31, 497, { w: 45, remote: true, glow: shop.pettedDay === shop.day }),
     ];
@@ -744,10 +758,11 @@
     if (shop.phase === "open") {
       for (const [index, order] of shop.orders.entries()) {
         const guest = guests[order.guest];
-        props.push(makeProp(`shopGuest${index}`, guest.name, guest.kind, guestPositions[index], 493, {
-          drop: !order.served, showLabel: !order.served && (!shop.tray || matchTray(shop, order)),
-          glow: Boolean(shop.tray) && !order.served && matchTray(shop, order),
-          w: 54, h: 64, approach: [guestPositions[index], ground], order: order.recipe, served: Boolean(order.served),
+        const orderPending = !order.heard && !order.served;
+        const label = orderPending ? guest.name + "，等着点单" : guest.name;
+        props.push(makeProp(`shopGuest${index}`, label, guest.kind, guestPositions[index], 493, {
+          drop: !order.served, showLabel: !order.served, orderPending,
+          w: 54, h: 64, approach: [guestPositions[index], ground], served: Boolean(order.served),
         }));
       }
     }
@@ -761,7 +776,7 @@
     enter(api) {
       if (!api.flags.shop) {
         api.flags.shop = newShop();
-        api.note("shop-guide", "小诺的店务备忘", "看天气、翻营业牌、听客人点单。在制作台备料、控制火候，再把餐点装上托盘。食材在餐点完成时扣除。把托盘拖给客人，或点托盘再点客人，都能出餐。早市可以补食材，靠小钱慢慢学配方、布置店。营业和打烊都由你决定。");
+        api.note("shop-guide", "小诺的店务备忘", "在翻营业牌之前备好食材。每位街坊当天只报一次菜名和口味，带小气泡的是还在等点单的客人。记好后到制作台动手做，再把托盘拖给客人，或点托盘再点客人。营业和打烊都由你决定。");
       }
       const changedGarden = garden.initialize(api.flags.shop);
       const changedCommissions = commissions.initialize(api.flags.shop);
@@ -775,7 +790,10 @@
       if (shop.phase === "ready" && [0, 1].some(slot => garden.readyToHarvest(shop, slot))) return "窗台的香草可以采了。采下来试试新茶，再翻牌开门。";
       if (shop.phase === "ready") return "在店里随意走走。整理好食材，就翻牌开门。";
       if (waiting(shop) === -1) return "街坊都收到了餐点。可以留在店里走走，或翻牌打烊。";
-      return shop.tray ? "把托盘递给点了这份的街坊。" : "听听街坊点了什么，再到制作台出餐。";
+      if (shop.tray) return "想想是谁点了这份，再把托盘递过去。";
+      return shop.orders.some(order => !order.heard && !order.served)
+        ? "点带气泡的街坊。每桌只报一次菜名和口味。"
+        : "回想每桌的菜名和口味，再去制作台。";
     },
     hud(flags) {
       const shop = shopState(flags);
@@ -797,18 +815,13 @@
       if (shop.phase !== "open") {
         return { ids: ["shopSign"], text: shop.phase === "summary" ? "点营业小结，开始下一天后就能再开店。" : "点左侧的「开门」，翻过营业牌，街坊就会进来。" };
       }
-      const next = waiting(shop);
-      if (next === -1) return { ids: ["shopSign"], text: "今天点过单的街坊都收到餐点了。点营业牌打烊，对一对账目。" };
+      if (waiting(shop) === -1) return { ids: ["shopSign"], text: "今天点过单的街坊都收到餐点了。点营业牌打烊，对一对账目。" };
       if (shop.tray) {
-        const target = shop.orders.findIndex(order => !order.served && matchTray(shop, order));
-        if (target === -1) return { ids: ["shopKitchen"], text: "托盘上的做法和今儿的订单对不上。点制作台，把这一份留给小诺，再做一份。" };
-        return { ids: ["shopTray", `shopGuest${target}`], text: `${guests[shop.orders[target].guest].name}点了这份。按住托盘拖给这位街坊，或者依次点两下。` };
+        return { ids: ["shopTray"], text: "回想哪桌点了托盘上的菜和口味。可以拖过去，也可以先点托盘，再点客人。" };
       }
-      const order = shop.orders[next];
-      if (!canMake(shop, recipeVariant(order.recipe, order.variant).needs)) {
-        return { ids: ["shopSupply", `shopGuest${next}`], text: `${guests[order.guest].name}的单还缺食材。先做存货够的餐点，明早开门前记得备货。` };
-      }
-      return { ids: [`shopGuest${next}`, "shopKitchen"], text: `${guests[order.guest].name}点了${dishName(order.recipe, order.variant)}。选好做法，再把餐点递过去。` };
+      const pending = shop.orders.findIndex(order => !order.heard && !order.served);
+      if (pending !== -1) return { ids: [`shopGuest${pending}`], text: "亮着小气泡的客人在等点单。听过的那一句只说一次，关上对话前记好菜名和口味。" };
+      return { ids: ["shopKitchen"], text: "从记得最清楚的一桌做起。看看制作台里的做法和手头食材。" };
     },
     props: flags => shopProps(shopState(flags)),
     manage,

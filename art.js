@@ -1929,6 +1929,17 @@
       const x = Math.max(19, Math.min(scene.width - 19, player.x - player.facing * 46));
       pup(ctx, x, player.y - 19, frame.time, player.facing, player.moving, frame.id === "slope");
     }
+    if (frame.id === "cafeShop") {
+      for (const prop of frame.props) {
+        if (!prop.orderPending) continue;
+        const x = prop.x - 24;
+        const y = prop.y - 33;
+        rect(ctx, "#513749", x, y, 15, 10);
+        rect(ctx, "#ffe4b6", x + 1, y + 1, 13, 8);
+        rect(ctx, "#ffe4b6", x + 10, y + 9, 3, 3);
+        for (const dx of [3, 7, 11]) rect(ctx, "#a36b6d", x + dx, y + 4, 1, 1);
+      }
+    }
     if (drag) {
       const prop = frame.props.find((item) => item.id === drag.id);
       if (prop) drawProp(ctx, prop, Math.round(drag.x), Math.round(drag.y), frame, slopeLight);

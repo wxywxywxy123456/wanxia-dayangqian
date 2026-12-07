@@ -8,7 +8,7 @@
       thanks: "陈姨把面包铺的印章借给小诺。老周用指尖蘸了一点盘沿的糖粉，说末班车开过这里时，还能看见窗灯。",
       orders: [
         { guest: "baker", recipe: "berryToast", variant: "powder", arrival: "面包铺多摆了两把叉子。我来用一回你店里的。" },
-        { guest: "driver", recipe: "tea", variant: "plain", arrival: "陈姨让我坐她对面。清茶就好，我慢慢喝。" },
+        { guest: "driver", recipe: "tea", variant: "plain", arrival: "陈姨让我坐她对面。难得收车早，我可以慢慢坐会儿。" },
       ],
     },
     rain: {
@@ -16,8 +16,8 @@
       note: "我把灯纸都挪到屋里了。等雨小点，我跟陈姨共撑一把伞过来。我的蜂蜜多一点，陈姨要清茶。——孟婆婆",
       thanks: "孟婆婆把伞撑在门边晾干。陈姨捧着茶说，下次下雨还想慢慢走这条路。",
       orders: [
-        { guest: "grandma", recipe: "honeyTea", variant: "full", arrival: "手还有点凉。今天想喝甜一点，捧着杯子暖暖。" },
-        { guest: "baker", recipe: "tea", variant: "plain", arrival: "婆婆的伞往我这儿偏了一路，自己肩上倒淋湿了。等她喝上热的，我再慢慢喝。" },
+        { guest: "grandma", recipe: "honeyTea", variant: "full", arrival: "手还有点凉。我先坐到窗边暖一暖。" },
+        { guest: "baker", recipe: "tea", variant: "plain", arrival: "婆婆的伞往我这儿偏了一路，自己肩上倒淋湿了。那把伞就搁在门边吧。" },
       ],
     },
     mist: {
@@ -34,8 +34,8 @@
       note: "起风前我把两封取信格的回信找到啦。劳烦替老周留杯咖啡，也给孟婆婆一杯清茶，我来把信交给他们。——阿岚",
       thanks: "老周把家书拆开，替孟婆婆念了第一句。阿岚从邮袋摸出已经干透的邮戳，请小诺盖在委托背面。",
       orders: [
-        { guest: "driver", recipe: "coffee", variant: "plain", arrival: "信慢一点拆。想先喝一口咖啡，闻闻香气。" },
-        { guest: "grandma", recipe: "tea", variant: "plain", arrival: "车站的风大，信我到屋里再展开。给我一杯清茶吧。" },
+        { guest: "driver", recipe: "coffee", variant: "plain", arrival: "信慢一点拆。我想在出来的这点空当里，坐着读完它。" },
+        { guest: "grandma", recipe: "tea", variant: "plain", arrival: "车站的风大，信我到屋里再展开。" },
       ],
     },
   };
@@ -71,8 +71,9 @@
   function describe(shop) {
     const offer = offers[shop.weather];
     if (shop.commission?.completed) return offer.title + " · 已盖章";
-    if (active(shop)) return offer.title + " · " + progress(shop, offer) + " / " + offer.orders.length + " 份";
-    return shop.phase === "ready" ? offer.title + " · 新便签" : offer.title;
+    const accepted = active(shop);
+    if (shop.phase === "ready") return offer.title + (accepted ? " · 已接下" : " · 新便签");
+    return accepted ? `已上桌 ${progress(shop, offer)} / ${offer.orders.length} 份` : "下次开门前可查看";
   }
 
   function sealBook(api, back) {
@@ -92,19 +93,25 @@
     const accepted = Boolean(active(shop));
     const done = accepted && shop.commission.completed;
     const show = () => open(api, describeOrder);
-    const orders = offer.orders.map(order => {
-      const served = shop.orders.some(item => item.commission === offer.id && item.guest === order.guest && item.served);
-      return describeOrder(order) + (served ? " · 已上桌" : "");
-    });
-    const stage = done ? offer.thanks : shop.phase === "ready"
-      ? (accepted ? "答应好了。两位街坊会在今天到店。" : "开门前可以接下便签。愿意接的话，先看看要做的两份餐点。")
-      : (accepted ? (shop.phase === "open" ? "答应的餐点会记在这里。" : "今天已经收桌。等街坊改天再来。") : "今天已经翻过营业牌，下次开门前再来看看便签。");
+    const preparing = shop.phase === "ready";
+    let text;
+    if (preparing) {
+      const stage = accepted ? "答应好了。两位街坊会在今天到店。" : "开门前先看看要备的食材，想接再接下便签。";
+      text = [offer.note, "", ...offer.orders.map(describeOrder), "", stage, "开门后，便签会收进抽屉。"].join("\n");
+    } else if (done) {
+      text = offer.thanks;
+    } else if (accepted) {
+      const stage = shop.phase === "open" ? "委托便签已收进抽屉。等街坊点单时记好他们的口味。" : "今天已经收桌。等街坊改天再来。";
+      text = stage + `\n已上桌 ${progress(shop, offer)} / ${offer.orders.length} 份。`;
+    } else {
+      text = "要接下一张便签，明早开门前再来看看。";
+    }
     api.panel({
-      title: offer.title,
-      text: [offer.note, "", ...orders, "", stage].join("\n"),
+      title: preparing || done ? offer.title : "街坊委托",
+      text,
       stats: [{ label: "谢礼", value: `${offer.reward} 枚 · ${offer.seal}` }],
       items: [
-        ...(shop.phase === "ready" ? [{ label: accepted ? "暂且放回便签" : "接下委托", run() {
+        ...(preparing ? [{ label: accepted ? "暂且放回便签" : "接下委托", run() {
           if (shop.phase !== "ready") return;
           shop.commission = accepted ? null : { id: offer.id, completed: false };
           api.save({ silent: true });
