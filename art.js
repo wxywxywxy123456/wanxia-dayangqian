@@ -1031,6 +1031,18 @@
     sparkle(ctx, x + 6, y + 3, 2, signed ? "#fbe8ab" : "#d58489");
   }
 
+  function takeawayBag(ctx, x, y, bright) {
+    rect(ctx, "#5a4046", x - 9, y - 1, 19, 15);
+    polygon(ctx, "#deb281", x - 8, y, x + 7, y, x + 9, y + 12, x - 9, y + 12);
+    rect(ctx, "#a67860", x + 5, y + 2, 3, 10);
+    rect(ctx, "#eec694", x - 7, y + 2, 2, 9);
+    rect(ctx, "#695046", x - 5, y - 6, 11, 6);
+    rect(ctx, "#cfaa81", x - 3, y - 5, 7, 5);
+    rect(ctx, "#634549", x - 2, y - 3, 5, 3);
+    rect(ctx, bright ? "#9ca06f" : "#b87975", x - 2, y + 4, 6, 5);
+    rect(ctx, "#fff0bb", x, y + 5, 2, 1);
+  }
+
   function windowPlanter(ctx, x, y, pot, time) {
     rect(ctx, "#512f3e", x - 21, y + 11, 43, 4);
     polygon(ctx, "#58383f", x - 17, y - 5, x + 18, y - 5, x + 12, y + 12, x - 12, y + 12);
@@ -1061,6 +1073,11 @@
         rect(ctx, "#fff0c2", tip - 4, top - 2, 9, 4);
         rect(ctx, "#fff0c2", tip - 2, top - 4, 5, 8);
         rect(ctx, "#efba63", tip - 1, top - 1, 3, 3);
+      } else if (pot.mature && pot.plant === "osmanthus") {
+        for (const [dx, dy] of [[-4,-1],[1,-3],[5,1],[-1,2]]) {
+          rect(ctx, "#dc9a56", tip + dx - 1, top + dy - 1, 4, 4);
+          rect(ctx, "#ffe39c", tip + dx, top + dy, 2, 2);
+        }
       } else {
         rect(ctx, "#a8b778", tip - 2, top - 1, 4, 3);
       }
@@ -1391,8 +1408,10 @@
   function teaCup(ctx, x, y, time, variant, hot = true) {
     const mint = /mint/i.test(variant || "");
     const chamomile = /chamomile/i.test(variant || "");
-    const tint = /coffee/i.test(variant || "") ? "#916357" : /milk/i.test(variant || "") ? "#d7a887"
-      : chamomile || /柚|honey|yuzu/i.test(variant || "") ? "#f2ba71"
+    const osmanthus = /osmanthus/i.test(variant || "");
+    const latte = /latte/i.test(variant || "");
+    const tint = /coffee/i.test(variant || "") ? "#916357" : /milk/i.test(variant || "") || latte ? "#d7a887"
+      : chamomile || osmanthus || /柚|honey|yuzu/i.test(variant || "") ? "#f2ba71"
       : mint || /花|flower/.test(variant || "") ? "#b4c8a0" : /apple|cinnamon/i.test(variant || "") ? "#bd7662" : "#ca957e";
     rect(ctx, "rgba(58,31,49,.29)", x - 21, y + 12, 43, 3);
     polygon(ctx, "#83565e", x - 21, y + 5, x + 21, y + 5, x + 16, y + 13, x - 15, y + 13);
@@ -1421,6 +1440,13 @@
       rect(ctx, "#fbe6bb", x + 3, y - 14, 3, 6);
       rect(ctx, "#ce9657", x + 3, y - 12, 3, 2);
     }
+    if (osmanthus) {
+      for (const dx of [-5, 0, 6]) rect(ctx, "#ffe28e", x + dx, y - 11 - (dx % 2), 2, 2);
+    }
+    if (latte) {
+      rect(ctx, "#fff2d3", x - 5, y - 10, 12, 2);
+      rect(ctx, "#f3ddba", x, y - 8, 4, 2);
+    }
     if (hot) steam(ctx, x, y - 15, time);
   }
 
@@ -1433,13 +1459,17 @@
       polygon(ctx, "#e7a872", x - 14, y - 8, x - 9, y - 14, x + 8, y - 14,
         x + 15, y - 7, x + 13, y + 6, x - 14, y + 6);
       rect(ctx, "#f9dab0", x - 10, y - 8, 20, 10);
+      if (recipe === "creamToast") {
+        rect(ctx, "#fff0cf", x - 12, y - 8, 24, 11);
+        rect(ctx, "#f5dcc0", x - 9, y + 3, 19, 1);
+      }
       const berryTop = !/apple|苹果|柚/i.test(recipe || "");
       for (let i = -1; i <= 1; i++) {
         const center = x + i * 7;
         rect(ctx, berryTop ? "#b45b68" : "#db9b68", center - 2, y - 7 + Math.abs(i), 5, 5);
         rect(ctx, berryTop ? "#f4908c" : "#f9cd83", center - 1, y - 7 + Math.abs(i), 3, 2);
       }
-      if (/powder/.test(variant || "")) {
+      if (/powder/.test(variant || "") || recipe === "appleCrumble") {
         for (let i = 0; i < 6; i++) {
           rect(ctx, "#fff2db", x - 10 + i * 4, y - Math.round(hash(i) * 7), 2, 1);
         }
@@ -1617,9 +1647,17 @@
       rect(ctx, "#b78184", 325, 506, 45, 4);
       rect(ctx, "#f2ba91", 330, 506, 13, 1);
     }
+    const kitchen = shop.upgrades?.levels.kitchen || 0;
+    if (kitchen) {
+      rect(ctx, "#704650", 243, 439, 38, 2);
+      polygon(ctx, "#65918a", 247, 428, 269, 428, 264, 439, 252, 439);
+      rect(ctx, "#d3c88c", 247, 427, 23, 2);
+      rect(ctx, "#edd6a5", 259, 419, 2, 11);
+      if (kitchen > 1) pantryJar(ctx, 276, 424, "honeyJar");
+    }
     if (shop.phase === "open") {
       for (const [index, order] of shop.orders.entries()) {
-        if (!order.served) continue;
+        if (!order.served || order.takeout) continue;
         const guest = frame.props.find(prop => prop.id === `shopGuest${index}`);
         if (!guest) continue;
         const x = guest.x + 24;
@@ -1631,7 +1669,7 @@
         ctx.save();
         ctx.translate(x, y - 9);
         ctx.scale(.66, .66);
-        if (order.recipe === "berryToast" || order.recipe === "appleToast") {
+        if (/Toast|Crumble$/.test(order.recipe)) {
           bread(ctx, 0, 0, true, order.recipe, `${order.recipe}-${order.variant}`);
         } else teaCup(ctx, 0, 0, frame.time, order.recipe);
         ctx.restore();
@@ -1723,6 +1761,7 @@
     if (kind in people) {
       person(ctx, kind, x, y + 32, frame, x > frame.player.x ? -1 : 1);
       if (prop.served) sparkle(ctx, x + 18, y - 23, 3, "#ffdba1");
+      if (prop.takeout) takeawayBag(ctx, x + 19, y + 13, prop.served);
       return;
     }
     if (kind.endsWith("Lantern")) {
@@ -1746,6 +1785,11 @@
     switch (kind) {
       case "order": case "pattern": paper(ctx, x, y, kind); break;
       case "commissionLetter": commissionLetter(ctx, x, y, prop.sealed); break;
+      case "takeoutSign":
+        board(ctx, x, y, 43, 36);
+        takeawayBag(ctx, x, y - 3, prop.open);
+        if (prop.open) sparkle(ctx, x + 13, y - 10, 2, "#ffda91");
+        break;
       case "gardenPot": windowPlanter(ctx, x, y, prop, frame.time); break;
       case "window": case "windowMist":
         if (prop.id !== "shopWindow" || !atlasReady(morningAtlas)) cafeWindow(ctx, x, y, prop, frame);

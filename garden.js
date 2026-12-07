@@ -10,14 +10,30 @@
       name: "洋甘菊", seed: "洋甘菊种子", seedItem: "chamomileSeed", harvestItem: "chamomileBloom",
       ingredient: "洋甘菊花", recipe: "chamomileTea", drink: "洋甘菊蜜茶", days: 2, yield: 3, price: 4,
     },
+    osmanthus: {
+      name: "桂花", seed: "桂花种子", seedItem: "osmanthusSeed", harvestItem: "osmanthusBloom",
+      ingredient: "桂花", recipe: "osmanthusTea", drink: "桂花蜜露", days: 3, yield: 3, price: 6, unlock: 3,
+    },
   };
-  const potNames = ["左花盆", "右花盆"];
-  const xPositions = [274, 349];
+  const potNames = ["左花盆", "右花盆", "中花盆"];
+  const level = shop => shop.upgrades?.levels.garden || 0;
+
+  function unlocked(shop) {
+    return Object.entries(crops).filter(([, crop]) => level(shop) >= (crop.unlock || 0));
+  }
 
   function initialize(shop) {
     let changed = false;
     if (!shop.garden) {
       shop.garden = { pots: [null, null], starter: { mint: true, chamomile: true }, draft: null };
+      changed = true;
+    }
+    if (level(shop) && shop.garden.pots.length === 2) {
+      shop.garden.pots.push(null);
+      changed = true;
+    }
+    if (level(shop) >= 3 && shop.garden.starter.osmanthus == null) {
+      shop.garden.starter.osmanthus = true;
       changed = true;
     }
     for (const key of Object.keys(crops)) {
@@ -34,12 +50,21 @@
     api.save({ silent: true });
   }
 
+  function watered(pot, day) {
+    return Boolean(pot && pot.wateredDay <= day && (pot.moistUntil ?? pot.wateredDay) >= day);
+  }
+
+  function water(pot, shop) {
+    pot.wateredDay = shop.day;
+    if (level(shop) >= 2) pot.moistUntil = shop.day + 1;
+  }
+
   function dailyGrowth(shop) {
     let ripe = 0;
     for (const pot of shop.garden.pots) {
       if (!pot) continue;
       const required = crops[pot.crop].days;
-      if (pot.wateredDay !== shop.day || pot.growth >= required) continue;
+      if (!watered(pot, shop.day) || pot.growth >= required) continue;
       pot.growth++;
       if (pot.growth === required) ripe++;
     }
@@ -56,16 +81,18 @@
     const crop = crops[pot.crop];
     if (pot.growth >= crop.days) return crop.name + "可以采了";
     const phase = pot.growth ? "已经冒出嫩叶" : "种子刚入土";
-    return crop.name + " · " + phase + (pot.wateredDay === shop.day ? " · 已浇水" : " · 土有点干");
+    return crop.name + " · " + phase + (watered(pot, shop.day) ? " · 土还湿润" : " · 土有点干");
   }
 
   function props(shop) {
     if (!shop.garden) return [];
+    const expanded = shop.garden.pots.length === 3;
+    const positions = expanded ? [269, 357, 313] : [274, 349];
     return shop.garden.pots.map((pot, slot) => ({
       id: "shopPot" + slot, kind: "gardenPot", label: potNames[slot] + " · " + describe(shop, slot),
-      x: xPositions[slot], y: 368, w: 48, h: 43, remote: true,
+      x: positions[slot], y: 368, w: expanded ? 44 : 48, h: 43, remote: true,
       plant: pot?.crop, growth: pot?.growth ?? 0, mature: Boolean(pot && pot.growth >= crops[pot.crop].days),
-      watered: pot?.wateredDay === shop.day,
+      watered: watered(pot, shop.day),
     }));
   }
 
@@ -74,13 +101,22 @@
     return Boolean(pot && pot.growth >= crops[pot.crop].days);
   }
 
+  function harvestSlot(shop) {
+    return shop.garden?.pots.findIndex((_, slot) => readyToHarvest(shop, slot)) ?? -1;
+  }
+
   function open(api) {
     const shop = api.flags.shop;
+    const slots = shop.garden.pots.length === 3 ? [0, 2, 1] : [0, 1];
     api.panel({
       title: "窗台花盆",
-      text: "浇过水的花盆过一夜会长一点。薄荷一夜就能摘，洋甘菊要等两个夜晚。",
-      stats: Object.entries(crops).map(([id, crop]) => ({ label: crop.ingredient, value: shop.stock[id] })),
-      items: potNames.map((label, slot) => ({ label, description: describe(shop, slot), run: () => inspect(api, slot) })),
+      text: [
+        "浇过水的花盆过一夜会长一点。薄荷一夜就能摘，洋甘菊要等两个夜晚。",
+        level(shop) >= 2 ? "蓄水壶能一次润两夜的土。" : "",
+        level(shop) >= 3 ? "桂花要等三个夜晚。开花后可以做一壶桂花蜜露。" : "",
+      ].filter(Boolean).join("\n"),
+      stats: unlocked(shop).map(([id, crop]) => ({ label: crop.ingredient, value: shop.stock[id] })),
+      items: slots.map(slot => ({ label: potNames[slot], description: describe(shop, slot), run: () => inspect(api, slot) })),
     });
   }
 
@@ -112,8 +148,8 @@
       api.panel({
         title: potNames[slot] + " · 播种",
         text: shop.phase === "summary" ? "今晚先把土松好。明早开门前，可以来选要种的种子。" :
-          "外婆把两袋种子夹在窗台下面。选一袋，在土面按一个小窝，再添一点水。",
-        items: Object.entries(crops).map(([crop, spec]) => {
+          "在窗下挑一袋种子。在土面按一个小窝，再添一点水。",
+        items: unlocked(shop).map(([crop, spec]) => {
           const price = seedPrice(shop, crop);
           return {
             label: "种" + spec.name,
@@ -129,27 +165,27 @@
 
     const crop = crops[pot.crop];
     const ripe = readyToHarvest(shop, slot);
-    const watered = pot.wateredDay === shop.day;
+    const moist = watered(pot, shop.day);
     const action = ripe ? "harvest" : "water";
     const item = { slot, crop: pot.crop, action, state: { index: 0, units: 0 } };
     api.panel({
       title: potNames[slot] + " · " + crop.name,
       text: ripe ? "窗前一晒，连风里都有了香气。采下 " + crop.yield + " 份" + crop.ingredient + "，就能做" + crop.drink + "。"
-        : watered ? "潮气已经润进土里。明早翻开营业牌前，再来看看它。" : "土面颜色变浅了。把水细细地浇进土，不必灌满。",
+        : moist ? "潮气已经润进土里。明早翻开营业牌前，再来看看它。" : "土面颜色变浅了。把水细细地浇进土，不必灌满。",
       stats: [{ label: "长成进度", value: pot.growth + " / " + crop.days + " 夜" }],
       items: [
         { label: "回窗台", run: () => open(api) },
-        ...(ripe || !watered ? [{ label: ripe ? "采收" : "浇一点水", run: () => tend(api, item) }] : []),
+        ...(ripe || !moist ? [{ label: ripe ? "采收" : "浇一点水", run: () => tend(api, item) }] : []),
       ],
     });
   }
 
   function canTend(shop, { crop, slot, action }) {
     const pot = shop.garden.pots[slot];
-    if (action === "plant") return !pot && shop.phase !== "summary" && shop.coins >= seedPrice(shop, crop);
+    if (action === "plant") return !pot && shop.phase !== "summary" && level(shop) >= (crops[crop].unlock || 0) && shop.coins >= seedPrice(shop, crop);
     if (pot?.crop !== crop) return false;
     const ripe = readyToHarvest(shop, slot);
-    return action === "harvest" ? ripe : !ripe && pot.wateredDay !== shop.day;
+    return action === "harvest" ? ripe : !ripe && !watered(pot, shop.day);
   }
 
   function stepsFor({ crop, action }, pot) {
@@ -161,7 +197,7 @@
       ideal: [.40, .67], crop, growth,
     };
     if (action === "harvest") return [{
-      kind: "drop", title: "收进小篮", instruction: "把长好的" + spec.name + "放进小篮。轻握茎底，叶子就不会打折。",
+      kind: "drop", title: "收进小篮", instruction: "把长好的" + spec.name + "放进小篮。",
       item: spec.harvestItem, itemLabel: spec.ingredient, target: "herbBasket", targetLabel: "收成篮", crop,
     }];
     if (action === "water") return [water];
@@ -202,14 +238,17 @@
           shop.coins -= cost;
           shop.daily.expense += cost;
           shop.garden.starter[crop] = false;
-          shop.garden.pots[slot] = { crop, growth: 0, wateredDay: shop.day };
+          const pot = { crop, growth: 0 };
+          water(pot, shop);
+          shop.garden.pots[slot] = pot;
           feedback = "种子埋好了，土也浇透了。等过一夜再来看看。";
         } else if (action === "water") {
-          shop.garden.pots[slot].wateredDay = shop.day;
+          water(shop.garden.pots[slot], shop);
           feedback = "水珠沿着叶尖落下去，土色深了一点。";
         } else {
           shop.garden.pots[slot] = null;
           shop.stock[crop] += spec.yield;
+          const reward = window.CAFE_UPGRADES?.recordHarvest(shop);
           const learned = shop.recipes.includes(spec.recipe);
           if (!learned) {
             shop.recipes.push(spec.recipe);
@@ -217,6 +256,7 @@
               "把窗台收来的" + spec.ingredient + "留给新的一壶茶。外婆在木把底下刻了一朵小花。");
           }
           feedback = "采下 " + spec.yield + " 份" + spec.ingredient + "。" + (learned ? "" : "制作台学会了" + spec.drink + "。");
+          if (reward) feedback += `本周目标做齐了，收到 ${reward} 枚谢礼。`;
         }
         save(api);
         api.sound(action === "harvest" ? "snap" : "brew");
@@ -228,5 +268,5 @@
     });
   }
 
-  window.CAFE_GARDEN = { initialize, dailyGrowth, open, inspect, props, readyToHarvest, describe };
+  window.CAFE_GARDEN = { initialize, dailyGrowth, open, inspect, props, harvestSlot };
 })();

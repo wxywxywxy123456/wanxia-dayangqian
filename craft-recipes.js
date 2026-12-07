@@ -9,6 +9,7 @@
     dripper: "滤杯", grinder: "磨豆机", toaster: "烤面包机", pan: "小煎锅",
     pot: "小煮锅", spoon: "小木勺", tray: "出餐托盘",
     mintSprig: "新摘的薄荷", chamomileBloom: "洋甘菊花",
+    osmanthusBloom: "新采的桂花", creamBowl: "奶油碗", whisk: "打蛋器", cream: "打好的奶油",
   };
 
   function step(kind, title, instruction, item, target, details = {}) {
@@ -41,6 +42,21 @@
   const plateToast = step("drop", "把吐司摆上托盘", "把做好的吐司移到托盘的空位。", "toast", "tray", {
     itemLabel: "做好的吐司",
   });
+  const coffeeBase = [
+    step("drop", "把豆子倒进磨豆机", "把这一小份咖啡豆放进磨豆机。", "coffeeBeans", "grinder"),
+    step("tap", "把豆子磨细", "点磨豆机，转三下手柄。看着豆子渐渐变细。", "grinder", "grinder", {
+      count: 3, tallyLabel: "圈", actionLabel: "转磨豆机",
+    }),
+    step("drop", "装好滤杯", "把咖啡粉放到滤杯里。", "grounds", "dripper"),
+    step("pour", "慢慢冲咖啡", "按住让水细细地流进滤杯，水量到金线时松手。", "kettle", "dripper", {
+      actionLabel: "冲咖啡", ideal: [.48, .69],
+    }),
+  ];
+  const appleIntoPan = step("drop", "把苹果放进锅里", "把切好的苹果片放进小煎锅。", "apple", "pan");
+  const turnApple = step("tap", "翻到焦糖色", "点小煎锅，轻轻翻三下，等苹果边卷起变得金黄。", "pan", "pan", {
+    count: 3, tallyLabel: "下", actionLabel: "翻拌苹果",
+  });
+  const plateApple = step("drop", "把苹果铺到吐司上", "趁着还热，把焦糖苹果放到烤好的吐司上。", "caramelApple", "toast");
 
   const plans = {
     tea: {
@@ -74,26 +90,12 @@
       ],
     },
     coffee: {
-      plain: [
-        step("drop", "把豆子倒进磨豆机", "把这一小份咖啡豆放进磨豆机。", "coffeeBeans", "grinder"),
-        step("tap", "把豆子磨细", "点磨豆机，转三下手柄。看着豆子渐渐变细。", "grinder", "grinder", {
-          count: 3, tallyLabel: "圈", actionLabel: "转磨豆机",
-        }),
-        step("drop", "装好滤杯", "把咖啡粉放到滤杯里。", "grounds", "dripper"),
-        step("pour", "慢慢冲咖啡", "按住让水细细地流进滤杯，水量到金线时松手。", "kettle", "dripper", {
-          actionLabel: "冲咖啡", ideal: [.48, .69],
-        }),
-        plateDrink,
-      ],
+      plain: [...coffeeBase, plateDrink],
     },
     appleToast: {
       warm: [
         ...toastBase,
-        step("drop", "把苹果放进锅里", "把切好的苹果片放进小煎锅。", "apple", "pan"),
-        step("tap", "翻到焦糖色", "点小煎锅，轻轻翻三下，等苹果边卷起变得金黄。", "pan", "pan", {
-          count: 3, tallyLabel: "下", actionLabel: "翻拌苹果",
-        }),
-        step("drop", "把苹果铺到吐司上", "趁着还热，把焦糖苹果放到烤好的吐司上。", "caramelApple", "toast"),
+        appleIntoPan, turnApple, plateApple,
         plateToast,
       ],
     },
@@ -142,6 +144,54 @@
         plateDrink,
       ],
     },
+    creamToast: {
+      plain: [
+        ...toastBase,
+        step("drop", "准备鲜奶油", "把奶料放到冰凉的搅拌碗里。", "milk", "creamBowl", { itemLabel: "奶料" }),
+        step("tap", "打出奶油尖", "搅三次，等奶油堆成软尖。", "whisk", "creamBowl", {
+          count: 3, actionLabel: "打一下", tallyLabel: "下",
+        }),
+        step("drop", "铺一层奶油", "把打好的奶油移到烤吐司上，再放草莓。", "cream", "toast"),
+        berrySlices,
+        plateToast,
+      ],
+    },
+    honeyLatte: {
+      plain: [
+        ...coffeeBase,
+        step("tap", "拌入一勺槐蜜", "趁咖啡还热，舀一勺槐花蜜进去。", "honey", "cup", { actionLabel: "舀一勺槐蜜" }),
+        step("pour", "用细嘴壶添奶", "长按让奶沿杯边流下去，等奶线到了金色区就松手。", "milk", "cup", {
+          actionLabel: "倒鲜奶", ideal: [.44, .54],
+        }),
+        step("tap", "把奶纹拉开", "让杯里的两股奶纹接在一起。", "spoon", "cup", {
+          count: 2, actionLabel: "轻搅一圈", tallyLabel: "圈",
+        }),
+        plateDrink,
+      ],
+    },
+    appleCrumble: {
+      warm: [
+        ...toastBase, appleIntoPan,
+        step("drop", "把肉桂放进煎锅", "苹果边开始变软了，加一撮肉桂。", "cinnamon", "pan"),
+        turnApple,
+        step("heat", "收干一点糖汁", "等锅边的糖汁冒起细泡，在金色区关火。", "pan", "pan", {
+          actionLabel: "关火取锅", ideal: [.49, .61],
+        }),
+        plateApple, plateToast,
+      ],
+    },
+    osmanthusTea: {
+      plain: [
+        step("drop", "放一撮桂花进壶", "把桂花放进小滤篮。留几粒待会儿放到杯面。", "osmanthusBloom", "kettle"),
+        step("heat", "等桂花舒展开", "看壶底冒出一串细泡。火候进金色区就关火。", "kettle", "kettle", {
+          actionLabel: "关火", ideal: [.45, .63],
+        }),
+        pourTea,
+        step("tap", "淋一勺槐蜜", "让槐花蜜滑进桂花茶里。", "honey", "cup", { actionLabel: "舀一勺槐蜜" }),
+        step("drop", "把留好的桂花浮在茶面", "把最后几粒花移到杯口。", "osmanthusBloom", "cup"),
+        plateDrink,
+      ],
+    },
   };
 
   const goldHeat = {
@@ -176,6 +226,8 @@
       instruction: "勺边亮起时搅一圈，等下一次再搅第二圈，直到奶纹化开。" },
     powder: { duration: 1580, ideal: [.58, .73], actionLabel: "轻撒一下",
       instruction: "糖粉罐旁亮起时轻撒一下。等下一次亮起，再把剩下的糖粉撒匀。" },
+    whisk: { duration: 1600, ideal: [.57, .72], actionLabel: "打一下奶油",
+      instruction: "打蛋器旁亮起时打一下。跟三拍，看奶油慢慢立起软尖。" },
   };
 
   const berrySpots = [
