@@ -156,6 +156,12 @@
   box-shadow: 0 0 0.95rem #ffa5679c, inset 0 0 0.7rem #ffdf7d44;
 }
 
+.workshop-target.is-placement {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+
 .workshop-quantity {
   position: absolute;
   right: 0.6rem;
@@ -206,6 +212,15 @@
   width: var(--ideal-width, 25%);
   border: 1px solid #d6ab6b;
   background: repeating-linear-gradient(135deg, #aa8a56, #aa8a56 4px, #c49d59 4px, #c49d59 8px);
+}
+
+.workshop-gauge.is-ranked .workshop-gauge-zone::after {
+  position: absolute;
+  inset: -2px auto -2px 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: #fff1ae;
+  content: "";
 }
 
 .workshop-gauge-needle {

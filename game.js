@@ -128,7 +128,7 @@
     try {
       soundtrack ??= new Audio();
       if (soundtrack.state === "suspended") soundtrack.resume().catch(() => {});
-      const melodies = { tap: [523], snap: [659, 880], brew: [440, 493.88, 659.25], bell: [392, 523, 659, 784] };
+      const melodies = { tap: [523], chime: [698], snap: [659, 880], brew: [440, 493.88, 659.25], bell: [392, 523, 659, 784] };
       const paper = type === "paper";
       const notes = paper ? [196] : melodies[type] || melodies.tap;
       const base = soundtrack.currentTime;
@@ -139,8 +139,9 @@
         tone.type = paper ? "triangle" : "sine";
         tone.frequency.setValueAtTime(frequency, at);
         envelope.gain.setValueAtTime(.0001, at);
-        envelope.gain.exponentialRampToValueAtTime(paper ? .028 : .085, at + .02);
-        envelope.gain.exponentialRampToValueAtTime(.0001, at + (paper ? .09 : type === "bell" ? .85 : .24));
+        const short = paper || type === "chime";
+        envelope.gain.exponentialRampToValueAtTime(short ? .028 : .085, at + .02);
+        envelope.gain.exponentialRampToValueAtTime(.0001, at + (short ? .09 : type === "bell" ? .85 : .24));
         tone.connect(envelope).connect(soundtrack.destination);
         tone.start(at);
         tone.stop(at + .9);
@@ -172,8 +173,8 @@
     frame.player.moving = false;
     showFieldNote();
     station.open({ recipeId, variantId, title, steps, state, onProgress, sound,
-      onComplete() {
-        onComplete();
+      onComplete(result) {
+        onComplete(result);
         refresh();
         if (overlay.hidden && returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
       },

@@ -1718,6 +1718,7 @@
       return;
     }
     glowProp(ctx, prop, x, y, frame);
+    if (prop.careful) sparkle(ctx, x + 26, y - 18, 3, "#fff0a9");
     if (kind === "lampPull") return;
     if (kind in people) {
       person(ctx, kind, x, y + 32, frame, x > frame.player.x ? -1 : 1);

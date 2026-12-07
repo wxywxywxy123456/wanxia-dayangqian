@@ -3,6 +3,7 @@
 
   const WIDTH = 390;
   const HEIGHT = 480;
+  const TARGET_SCALE = 1.38;
   const positions = Object.freeze({
     source: Object.freeze([92, 355]),
     target: Object.freeze([220, 251]),
@@ -244,8 +245,9 @@
     box(ctx, "#fff6dc", -16, -26, 21, 2);
     box(ctx, "#a66e7c", -16, 13, 28, 2);
     if (details.milk) {
-      ellipse(ctx, "#f7dfb2", 1, -20, 8, 2.5);
-      box(ctx, "#e0b184", 2, -21, 5, 1);
+      const swirl = details.stirred ? -5 : 1;
+      ellipse(ctx, "#f7dfb2", swirl, -20, details.stirred ? 12 : 8, 2.5);
+      box(ctx, "#e0b184", swirl + 1, -21, 5, 1);
     }
     if (details.honey) {
       ellipse(ctx, "#d9995d", -3, -20, 10, 2.5);
@@ -316,8 +318,8 @@
     line(ctx, "#f4cc9f", -24, rim - 8, 25, rim - 8, 2);
     if (details.apple || details.fill > .25) {
       for (const [x, y] of [[-20, -1], [-10, 3], [3, -1], [16, 1], [23, -2]]) {
-        bevel(ctx, "#c87c46", x, rim + y, 8, 5, 2);
-        box(ctx, "#f4b86a", x + 1, rim + y, 4, 2);
+        bevel(ctx, details.flips ? "#b86b42" : "#c87c46", x, rim + y, 8, 5, 2);
+        box(ctx, details.flips > 1 ? "#efb66f" : "#f4b86a", x + 1, rim + y, 4, 2);
       }
       if (details.cinnamon) {
         line(ctx, "#75463a", -16, rim - 3, 0, rim + 3, 3);
@@ -345,10 +347,15 @@
     }
     ellipse(ctx, "#f5ccae", 0, -31, 36, 8);
     ellipse(ctx, "#8c5f65", 0, -31, 30, 5);
-    if (details.fill) {
+    if (details.filled || details.fill) {
       ellipse(ctx, "#70463e", 0, -30, 24, 4);
       ellipse(ctx, "#bd8060", -3, -30, 15, 3);
       ellipse(ctx, "#98644b", -3, -30, 10, 2);
+      if (details.fill > .1) {
+        for (const [x, y] of [[-12,-31],[-4,-32],[6,-29],[10,-32]]) {
+          box(ctx, "#e5bd87", x, y, 2, 1);
+        }
+      }
     }
     if (details.flow) box(ctx, "#bd8057", -1, 11, 3, 6);
   }
@@ -462,7 +469,10 @@
     }
     const count = Math.min(3, details.units || 0);
     if (details.fruit === "strawberry") {
-      for (const [x, y] of [[-11,-10], [11,-3], [-3,10]].slice(0, count)) berry(ctx, x, y, .7);
+      const berries = details.spots
+        ? details.spots.map(({ position: [x, y] }) => [(x - positions.target[0]) / TARGET_SCALE, (y - positions.target[1]) / TARGET_SCALE])
+        : [[-11,-10], [11,-3], [-3,10]];
+      for (const [x, y] of berries.slice(0, count)) berry(ctx, x, y, .7);
     }
     if (details.fruit === "apple" && details.units) {
       for (const [x, y] of [[-11,-13], [4,-4], [-1,7]]) slicedApple(ctx, x, y, .88, true);
@@ -770,9 +780,26 @@
     ctx.globalAlpha = 1;
   }
 
+  function garnishGuide(ctx, spots, units, aimed) {
+    for (let i = units; i < spots.length; i++) {
+      const [x, y] = spots[i].position;
+      if (i === units) {
+        ellipse(ctx, aimed ? "#fff0a9a8" : "#9a614fbc", x, y, 11, 8);
+        for (const side of [-1, 1]) {
+          box(ctx, "#fff2be", x + side * 11 - 2, y - 7, 4, 2);
+          box(ctx, "#fff2be", x + side * 11 - 2, y + 5, 4, 2);
+        }
+        box(ctx, "#fff2be", x - 1, y - 1, 2, 2);
+      } else {
+        ellipse(ctx, "#8e5947b8", x, y, 4, 2);
+      }
+    }
+  }
+
   function recipeDetails(frame, step) {
     const heat = step.kind === "heat";
     const pour = step.kind === "pour";
+    const handling = step.kind === "tap" || step.kind === "rhythm";
     const value = Math.max(0, Math.min(1, Number(frame.progress) || 0));
     const recipe = frame.recipeId || "";
     const darkDrink = step.target === "dripper" || recipe === "coffee";
@@ -783,17 +810,20 @@
     return {
       fill: heat || pour ? value : finished || step.target === "toast" || step.target === "cup" ? 1 : 0,
       units: step.item === "powder" ? 3 : frame.units,
-      filled: heat || step.kind === "tap",
+      filled: heat || handling || step.target === "dripper" && pour,
       liquid: color,
       flow: pour && frame.holding,
-      milk: step.item === "milk" || recipe === "milkTea",
+      milk: step.item === "milk" && value > .03 || step.item === "spoon" || finished && recipe === "milkTea",
+      stirred: step.item === "spoon" && frame.units > 0,
+      flips: step.item === "pan" ? frame.units : 0,
       honey: step.item === "honey" ? frame.units : finished && recipe === "honeyTea" ? 1 : 0,
-      apple: apple && (heat || step.kind === "tap" || step.item === "cinnamon"),
+      apple: apple && (heat || handling || step.item === "cinnamon"),
       cinnamon: recipe === "spiceApple" || step.item === "cinnamon",
       fruit: step.item === "strawberry" || step.item === "powder" ? "strawberry" : step.item === "caramelApple" ? "apple" : null,
       powder: step.item === "powder" ? frame.units : 0,
       open: step.kind === "drop" && step.target === "kettle",
       crop: step.crop, growth: step.growth, bare: step.bare,
+      spots: step.target === "toast" ? frame.steps?.find(part => part.spots)?.spots : undefined,
       mint: finished && recipe === "mintTea",
       floral: recipe === "chamomileTea",
     };
@@ -816,7 +846,8 @@
     const drop = step.kind === "drop";
     const pour = step.kind === "pour";
     const heat = step.kind === "heat";
-    const tapping = step.kind === "tap";
+    const rhythm = step.kind === "rhythm";
+    const tapping = step.kind === "tap" || rhythm;
     const dragging = frame.drag;
     ctx.save();
     ctx.scale(ctx.canvas.width / WIDTH, ctx.canvas.height / height);
@@ -837,7 +868,7 @@
     workBoard(layer);
     if (item && item !== target && (drop || tapping)) sourceLinen(layer, Boolean(dragging));
     const aim = drop && (frame.targeted || frame.selected);
-    if (aim) {
+    if (aim && !step.spots) {
       ellipse(layer, "#faca867b", tx, ty + 28, 62, 20);
       for (const [x, y] of [[tx-55,ty+28],[tx+55,ty+28],[tx-40,ty+39],[tx+39,ty+39]]) {
         box(layer, "#ffe8a8", x, y, 5, 2);
@@ -854,13 +885,19 @@
         ellipse(layer, "#ffe59b", tx + 4, ty + 14, 21, 4);
       }
     }
-    drawSprite(layer, target, tx, ty, target === "tray" ? 1.15 : 1.38, details);
+    const flip = !motion && rhythm && target === "pan" && frame.status === "success" ? -.1 : 0;
+    drawSprite(layer, target, tx, ty, target === "tray" ? 1.15 : TARGET_SCALE, { ...details, tilt: flip });
+    if (step.spots) garnishGuide(layer, step.spots, frame.units, aim);
     if (drop && item && item !== target) {
       const sourceDetails = item === "toast" && target === "tray"
-        ? { fill: 1, units: 3, fruit: frame.recipeId === "appleToast" ? "apple" : "strawberry", powder: frame.variantId === "powder" ? 2 : 0 }
+        ? { fill: 1, units: 3, fruit: frame.recipeId === "appleToast" ? "apple" : "strawberry",
+          powder: frame.variantId === "powder" ? 2 : 0, spots: frame.steps?.find(part => part.spots)?.spots }
         : { ...details, fill: target === "tray" ? 1 : 0, remaining: item === "strawberry" ? 3 - (frame.units || 0) : undefined };
       const lift = frame.selected && !motion ? 4 : 0;
-      if (dragging) {
+      if (dragging && step.spots) {
+        drawSprite(layer, item, sx, sy, 1, { ...sourceDetails, remaining: sourceDetails.remaining - 1 });
+        berry(layer, dragging.x, dragging.y - 6, 1.08);
+      } else if (dragging) {
         layer.globalAlpha = .35;
         drawSprite(layer, item, sx, sy, .83, sourceDetails);
         layer.globalAlpha = 1;
@@ -889,6 +926,20 @@
     } else if (tapping && item && item !== target) {
       drawSprite(layer, item, sx, sy, 1, details);
       if (item === "honey" || item === "cinnamon") drawSprite(layer, "spoon", sx + 44, sy + 10, .75, details);
+    }
+    if (rhythm) {
+      const x = item === target ? tx + 52 : sx + 29;
+      const y = item === target ? ty - 42 : sy - 29;
+      if (frame.inZone) {
+        ellipse(layer, "#ffc67d70", x, y, 14, 12);
+        star(layer, x, y, 7);
+      } else {
+        bevel(layer, "#644747", x - 5, y - 5, 10, 10, 3);
+        box(layer, "#cfaa7c", x - 2, y - 2, 4, 4);
+      }
+    }
+    if (pour && step.ranked && frame.inZone && frame.holding) {
+      star(layer, tx + 29, ty - (target === "dripper" ? 45 : 28), 4);
     }
     if (!garden && (heat || pour || target === "cup" && tapping)) {
       const intensity = Math.max(heat ? details.fill : .36, .12);

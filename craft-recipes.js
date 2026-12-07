@@ -144,9 +144,65 @@
     },
   };
 
-  function plan(recipeId, variantId) {
+  const goldHeat = {
+    kettle: [.52, .63], toaster: [.59, .7], pot: [.49, .6],
+  };
+
+  const twoPours = {
+    cup: {
+      title: "分两段添茶",
+      segments: [
+        { ideal: [.27, .36], instruction: "按住先倒一点热茶。指针碰到第一道金线时松手，温一温杯底。" },
+        { ideal: [.69, .78], instruction: "再按住添茶。茶已经留在杯里，水位到第二道金线就松手。" },
+      ],
+      duration: 2650,
+    },
+    dripper: {
+      title: "分两段冲咖啡",
+      segments: [
+        { ideal: [.22, .30], instruction: "按住注水，把滤纸和咖啡粉浸湿。水位到第一道金线就松手。" },
+        { ideal: [.71, .80], instruction: "咖啡粉已经涨起来了。再按住注水，看到第二道金线就收壶。" },
+      ],
+      duration: 2750,
+    },
+  };
+
+  const rhythms = {
+    grinder: { duration: 1680, ideal: [.59, .74], actionLabel: "转一下手柄",
+      instruction: "开始后看着磨豆机上的亮点。每次亮起时转一下手柄，共转三下。" },
+    pan: { duration: 1550, ideal: [.56, .72], actionLabel: "翻一下苹果",
+      instruction: "等锅边亮起时翻一下。翻三次，把苹果煎到焦糖色。" },
+    spoon: { duration: 1500, ideal: [.55, .71], actionLabel: "搅一圈",
+      instruction: "勺边亮起时搅一圈，等下一次再搅第二圈，直到奶纹化开。" },
+    powder: { duration: 1580, ideal: [.58, .73], actionLabel: "轻撒一下",
+      instruction: "糖粉罐旁亮起时轻撒一下。等下一次亮起，再把剩下的糖粉撒匀。" },
+  };
+
+  const berrySpots = [
+    { position: [197, 233], label: "吐司左上" },
+    { position: [242, 238], label: "吐司右上" },
+    { position: [220, 271], label: "吐司下方" },
+  ];
+
+  function serviceStep(base) {
+    if (base.kind === "heat") return { ...base, ideal: goldHeat[base.target] || base.ideal, ranked: true };
+    if (base.kind === "pour") {
+      if (base.item === "kettle") return { ...base, ...twoPours[base.target], ranked: true };
+      return { ...base, ideal: base.item === "milk" ? [.44, .54] : [.64, .74], ranked: true };
+    }
+    if (base.kind === "tap" && rhythms[base.item]) return { ...base, ...rhythms[base.item], kind: "rhythm", ranked: true };
+    if (base === berrySlices) return {
+      ...base,
+      instruction: "把三片草莓一片片放到亮起的位置。先摆两角，再摆下方。",
+      spots: berrySpots,
+    };
+    return base;
+  }
+
+  function plan(recipeId, variantId, mode) {
     const steps = plans[recipeId]?.[variantId];
-    return Array.isArray(steps) ? steps.slice() : [];
+    if (!steps) return [];
+    return mode === "service" ? steps.map(serviceStep) : steps.slice();
   }
 
   window.CRAFT_RECIPES = { plan };

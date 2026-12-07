@@ -3,6 +3,7 @@
 
   const garden = window.CAFE_GARDEN;
   const commissions = window.CAFE_COMMISSIONS;
+  const finances = window.CAFE_FINANCES;
 
   const ingredients = {
     teaLeaf: { name: "红茶叶", pack: 3, cost: 5 },
@@ -124,7 +125,8 @@
   const weatherOrder = Object.keys(weather);
   const guestPositions = [94, 174, 252, 330];
   const ground = 525;
-  const newDay = () => ({ sales: 0, tips: 0, reward: 0, expense: 0, served: 0 });
+  const carefulTip = 2;
+  const newDay = () => ({ sales: 0, tips: 0, reward: 0, expense: 0, served: 0, craftTips: 0 });
   const income = day => day.sales + day.tips + (day.reward || 0);
   const makeProp = (id, label, kind, x, y, options = {}) => ({ id, label, kind, x, y, ...options });
 
@@ -208,6 +210,42 @@
     return `第 ${shop.day} 天 · ${weather[shop.weather].name}`;
   }
 
+  function prepNeeds(shop) {
+    const needs = {};
+    let hasTray = Boolean(shop.tray);
+    for (const order of makeOrders(shop)) {
+      if (hasTray && matchTray(shop, order)) {
+        hasTray = false;
+        continue;
+      }
+      for (const [id, count] of Object.entries(recipeVariant(order.recipe, order.variant).needs)) {
+        needs[id] = (needs[id] || 0) + count;
+      }
+    }
+    return Object.entries(needs);
+  }
+
+  function openPrepList(api) {
+    const shop = api.flags.shop;
+    if (shop.phase !== "ready") return;
+    let marketCost = 0;
+    const supplies = prepNeeds(shop).map(([id, count]) => {
+      const short = count - shop.stock[id];
+      const item = ingredients[id];
+      if (short > 0 && item.pack) marketCost += Math.ceil(short / item.pack) * item.cost;
+      return `${item.name} · 需 ${count} 份，现有 ${shop.stock[id]} 份` + (short > 0 ? `，缺 ${short} 份` : "");
+    });
+    api.panel({
+      title: "开门前备料单",
+      text: ["按今天的来客和委托估算。早市开门前送货。", "", ...supplies].join("\n"),
+      stats: [{ label: "手头", value: `${shop.coins} 枚` }, { label: "预计补货", value: `${marketCost} 枚` }],
+      items: [
+        { label: "返回营业牌", run: () => openSign(api) },
+        { label: "去早市补货", run: () => openStock(api) },
+      ],
+    });
+  }
+
   function openSign(api) {
     const shop = api.flags.shop;
     if (shop.phase === "summary") {
@@ -216,25 +254,32 @@
     }
     if (shop.phase === "open") {
       const count = shop.orders.filter(order => !order.served).length;
+      const bill = finances.owes(shop) + finances.dueRent(shop) + finances.utilities;
       api.panel({
         title: "翻牌打烊",
         text: [count ? `还有 ${count} 位街坊坐着。想接着出餐，或者让他们改天再来，都可以。` : "桌上的杯盘都收好了。街坊们放慢脚步，陆续出了门。",
           shop.tray ? "托盘上的那份留给小诺当点心。" : "",
-          shop.craft ? "制作台的进度已经记下，明天还能接着做。" : ""].filter(Boolean).join("\n"),
+          shop.craft ? "制作台的进度已经记下，明天还能接着做。" : "",
+          `打烊要结 ${bill} 枚账单。`].filter(Boolean).join("\n"),
         stats: cashStats(shop),
         items: [{ label: "继续营业", run: api.closePanel }, { label: "打烊看账本", run: () => closeDay(api) }],
       });
       return;
     }
+    const shortage = prepNeeds(shop).filter(([id, count]) => count > shop.stock[id]).length;
     api.panel({
       title: "营业牌",
       text: [weather[shop.weather].view,
-        shop.recommendation ? `小黑板上写着「今日推荐 · ${recipes[shop.recommendation].name}」。` : "把牌子翻过来，今天的街坊就会进门。"].join("\n"),
+        shop.recommendation ? `小黑板上写着「今日推荐 · ${recipes[shop.recommendation].name}」。翻牌就截止补货。` :
+          "翻牌后街坊就会进门，早市补货也会截止。",
+        shortage ? `备料单上还有 ${shortage} 样食材不足。` : "",
+        finances.describe(shop) + ` · 每天水电 ${finances.utilities} 枚`].filter(Boolean).join("\n"),
       stats: [{ label: dayStat(shop), value: "尚未开门" }, ...cashStats(shop).slice(0, 1)],
       items: [
         { label: "先理理食材", run: () => openStock(api) },
         { label: "写今日推荐", run: () => openRecommendation(api) },
-        { label: "开门营业", run: () => openDay(api) },
+        { label: "看看备料单", run: () => openPrepList(api) },
+        { label: "开门营业", primary: true, run: () => openDay(api) },
       ],
     });
   }
@@ -287,6 +332,7 @@
   function closeDay(api) {
     const shop = api.flags.shop;
     if (shop.phase !== "open") return;
+    finances.settle(shop);
     shop.phase = "summary";
     shop.tray = null;
     shop.history.push({ day: shop.day, weather: shop.weather, ...shop.daily });
@@ -300,7 +346,10 @@
     const shop = api.flags.shop;
     api.panel({
       title: `第 ${shop.day} 天营业小结`,
-      text: shop.daily.served ? "小诺擦完桌子，把今天的单据夹进账本。玉桂狗在脚边打了个哈欠。" : "今天就先歇一歇。玉桂狗钻到靠窗的小毯子上，等明天再陪你开门。",
+      text: [
+        shop.daily.served ? "小诺擦完桌子，把今天的单据夹进账本。玉桂狗在脚边打了个哈欠。" : "今天就先歇一歇。玉桂狗钻到靠窗的小毯子上，等明天再陪你开门。",
+        finances.billSummary(shop),
+      ].filter(Boolean).join("\n"),
       stats: [
         { label: "客人", value: `${shop.daily.served} 位` },
         { label: "收入", value: `${income(shop.daily)} 枚` },
@@ -327,18 +376,27 @@
   }
 
   function needsAid(shop) {
-    return shop.phase !== "summary" && shop.lastAidDay !== shop.day && shop.stock.teaLeaf === 0 &&
+    return shop.phase === "ready" && shop.lastAidDay !== shop.day && shop.stock.teaLeaf === 0 &&
       shop.coins < ingredients.teaLeaf.cost;
   }
 
   function openStock(api) {
     const shop = api.flags.shop;
+    if (shop.phase !== "ready") {
+      api.panel({
+        title: "食材库存",
+        text: ["早市收篮了。开始下一天、翻营业牌之前可以补货。", "",
+          ...Object.entries(ingredients).map(([id, item]) => `${item.name} · ${shop.stock[id]} 份`)].join("\n"),
+        items: [{ label: "返回制作台", run: () => openKitchen(api) }],
+      });
+      return;
+    }
     const items = Object.entries(ingredients).filter(([, item]) => item.pack).map(([id, item]) => ({
       label: `${item.name} ×${shop.stock[id]}`,
       description: `向早市补 ${item.pack} 份 · ${item.cost} 枚`,
-      disabled: shop.coins < item.cost || shop.phase === "summary",
+      disabled: shop.coins < item.cost,
       run: () => {
-        if (shop.coins < item.cost || shop.phase === "summary") return;
+        if (shop.coins < item.cost || shop.phase !== "ready") return;
         shop.stock[id] += item.pack;
         shop.coins -= item.cost;
         shop.daily.expense += item.cost;
@@ -361,7 +419,7 @@
     });
     api.panel({
       title: "早市补货",
-      text: [shop.phase === "summary" ? "摊位已经收了。翻到下一天就能再补货。" : "点一下想补的食材。每包都会直接送到柜台。",
+      text: ["点一下想补的食材。翻营业牌后，早市今天就不送货了。",
         `窗台收成 · 鲜薄荷 ${shop.stock.mint} 份，洋甘菊花 ${shop.stock.chamomile} 份。`].join("\n"),
       stats: cashStats(shop), items,
     });
@@ -373,7 +431,8 @@
       const dish = dishName(shop.tray.recipe, shop.tray.variant);
       api.panel({
         title: "出餐托盘",
-        text: `托盘上放着${dish}。可以把它递给点了这份的客人。想重做的话，这份就留给小诺。`,
+        text: `托盘上放着${dish}。` + (shop.tray.careful ? `手艺细致，出餐时可多拿 ${carefulTip} 枚小费。` : "可以把它递给点了这份的客人。") +
+          "想重做的话，这份就留给小诺。",
         items: [
           { label: "回去出餐", run: api.closePanel },
           { label: "留作点心，腾空托盘", run: () => {
@@ -403,7 +462,8 @@
     }
     api.panel({
       title: "制作台",
-      text: shop.phase === "summary" ? "炉子已经关了。翻到下一天就能继续做。" : "选一道餐点，再到台面上一步步备料、制作和装盘。",
+      text: shop.phase === "summary" ? "炉子已经关了。翻到下一天就能继续做。" :
+        `按金线把握火候、用量和节拍。动作操作两次碰准金线中心，整份餐做顺了，出餐可多拿 ${carefulTip} 枚小费。`,
       stats: cashStats(shop),
       items: shop.recipes.map(id => ({
         label: recipes[id].name,
@@ -427,7 +487,7 @@
       title: recipe.name,
       text: "先核对订单的口味。备齐食材后，就能到台面上动手做。",
       items: choices.every(choice => choice.disabled)
-        ? [...choices, { label: "查看补货篮", run: () => openStock(api) }]
+        ? [...choices, { label: shop.phase === "ready" ? "查看补货篮" : "查看食材库存", run: () => openStock(api) }]
         : [{ label: "返回制作台", run: () => openKitchen(api) }, ...choices],
     });
   }
@@ -445,19 +505,20 @@
       return;
     }
     if (!shop.craft) {
-      shop.craft = { recipe: recipeId, variant: variantId, state: { index: 0, units: 0 } };
+      shop.craft = { recipe: recipeId, variant: variantId, mode: "service", state: { index: 0, units: 0 } };
       save(api);
     }
     const draft = shop.craft;
     const title = dishName(recipeId, variantId);
     api.workbench({
       recipeId, variantId, title, state: draft.state,
+      steps: window.CRAFT_RECIPES.plan(recipeId, variantId, draft.mode),
       onProgress(state) {
         if (shop.craft !== draft) return;
         draft.state = state;
         api.save({ silent: true });
       },
-      onComplete() {
+      onComplete(result) {
         if (shop.craft !== draft || shop.tray || shop.phase === "summary") return;
         if (!canMake(shop, variant.needs)) {
           draft.state = { index: 0, units: 0 };
@@ -467,10 +528,11 @@
         }
         for (const [id, count] of Object.entries(variant.needs)) shop.stock[id] -= count;
         shop.tray = { recipe: recipeId, variant: variantId };
+        if (result?.careful) shop.tray.careful = true;
         shop.craft = null;
         save(api);
         api.sound("brew");
-        api.feedback(`${title}做好了。现在可以把托盘递给客人。`);
+        api.feedback(`${title}做好了。` + (result?.careful ? "手艺小费已记在托盘上。" : "现在可以把托盘递给客人。"));
       },
       onLeave() {
         api.feedback("台面上的进度已记下。点制作台即可接着做。");
@@ -525,13 +587,15 @@
     const recipe = recipes[order.recipe];
     const variant = recipeVariant(order.recipe, order.variant);
     const sale = recipe.price + (variant.bonus || 0);
-    const tip = (order.recommended ? 1 : 0) + (shop.decor.plants ? 1 : 0) +
+    const craftBonus = shop.tray.careful ? carefulTip : 0;
+    const tip = craftBonus + (order.recommended ? 1 : 0) + (shop.decor.plants ? 1 : 0) +
       (shop.decor.lantern && ["mist", "rain"].includes(shop.weather) ? 2 : 0);
     shop.tray = null;
     order.served = order.recipe;
     shop.coins += sale + tip;
     shop.daily.sales += sale;
     shop.daily.tips += tip;
+    if (craftBonus) shop.daily.craftTips = (shop.daily.craftTips || 0) + craftBonus;
     shop.daily.served++;
     shop.totalServed++;
     shop.visits[order.guest] = (shop.visits[order.guest] || 0) + 1;
@@ -546,24 +610,27 @@
     api.closePanel();
     save(api);
     api.sound("bell");
-    api.feedback(`${guest.name}收到餐点，收入 ${sale + tip} 枚。${reward || gift || guest.served}`);
+    api.feedback(`${guest.name}收到餐点，收入 ${sale + tip} 枚。` +
+      (craftBonus ? `其中有 ${craftBonus} 枚手艺小费。` : "") + (reward || gift || guest.served));
     return true;
   }
 
   function openRecipes(api) {
     const shop = api.flags.shop;
+    const overdue = finances.owes(shop);
     api.panel({
       title: "新配方",
-      text: "跟街坊学做新点心。记熟的配方会加入菜单，下次开门时街坊也可能点到它。",
+      text: overdue ? `账本上还欠 ${overdue} 枚。先做几天生意把账结清，再来学新配方。` :
+        "跟街坊学做新点心。记熟的配方会加入菜单，下次开门时街坊也可能点到它。",
       stats: [{ label: "累计出餐", value: `${shop.totalServed} 份` }, { label: "手头", value: `${shop.coins} 枚` }],
       items: Object.entries(recipes).filter(([, recipe]) => recipe.cost).map(([id, recipe]) => {
         const learned = shop.recipes.includes(id);
         return {
           label: recipe.name,
           description: learned ? "已学会" : `${recipe.cost} 枚 · 累计出餐 ${recipe.minServed} 份可学 · ${marketNeeds(recipe.variants[0].needs)}`,
-          disabled: learned || shop.phase === "summary" || shop.totalServed < recipe.minServed || shop.coins < recipe.cost,
+          disabled: learned || Boolean(overdue) || shop.phase === "summary" || shop.totalServed < recipe.minServed || shop.coins < recipe.cost,
           run: () => {
-            if (shop.recipes.includes(id) || shop.phase === "summary" || shop.totalServed < recipe.minServed || shop.coins < recipe.cost) return;
+            if (shop.recipes.includes(id) || finances.owes(shop) || shop.phase === "summary" || shop.totalServed < recipe.minServed || shop.coins < recipe.cost) return;
             shop.recipes.push(id);
             shop.coins -= recipe.cost;
             shop.daily.expense += recipe.cost;
@@ -578,16 +645,18 @@
 
   function openDecorations(api) {
     const shop = api.flags.shop;
+    const overdue = finances.owes(shop);
     api.panel({
       title: "布置咖啡馆",
-      text: "用营业攒下的零钱添几件东西。添置好就能在店里看到。",
+      text: overdue ? `账本上还欠 ${overdue} 枚。打烊结清以后，就能继续添置东西。` :
+        "用营业攒下的零钱添几件东西。添置好就能在店里看到。",
       stats: cashStats(shop),
       items: Object.entries(decorations).map(([id, decor]) => ({
         label: decor.name,
         description: shop.decor[id] ? `已布置 · ${decor.effect}` : `${decor.cost} 枚 · ${decor.effect}`,
-        disabled: shop.decor[id] || shop.phase === "summary" || shop.coins < decor.cost,
+        disabled: shop.decor[id] || Boolean(overdue) || shop.phase === "summary" || shop.coins < decor.cost,
         run: () => {
-          if (shop.decor[id] || shop.phase === "summary" || shop.coins < decor.cost) return;
+          if (shop.decor[id] || finances.owes(shop) || shop.phase === "summary" || shop.coins < decor.cost) return;
           shop.decor[id] = true;
           shop.coins -= decor.cost;
           shop.daily.expense += decor.cost;
@@ -603,12 +672,16 @@
     const shop = api.flags.shop;
     const recent = shop.history.slice(-5).map(day => {
       const balance = income(day) - day.expense;
-      return `第 ${day.day} 天 ${weather[day.weather].name} · ${day.served} 份 · 差额 ${balance >= 0 ? "+" : ""}${balance} 枚`;
+      const rent = day.bill?.rent ? " · 交租日" : "";
+      return `第 ${day.day} 天 ${weather[day.weather].name} · 差额 ${balance >= 0 ? "+" : ""}${balance} 枚` + rent;
     }).reverse();
     api.panel({
       title: "咖啡馆账本",
       text: [
-        shop.phase === "summary" ? "今天的账已经合上了。" : `今天营业收入 ${shop.daily.sales} 枚，小费 ${shop.daily.tips} 枚` +
+        `房租每 ${finances.cycle} 天 ${finances.rent} 枚，营业日水电 ${finances.utilities} 枚。打烊时一起结账。`,
+        finances.describe(shop) + "。",
+        shop.phase === "summary" ? finances.billSummary(shop) || "今天的账已经合上了。" : `出餐 ${shop.daily.sales} 枚，小费 ${shop.daily.tips} 枚` +
+          (shop.daily.craftTips ? `（其中手艺小费 ${shop.daily.craftTips} 枚）` : "") +
           (shop.daily.reward ? `，委托谢礼 ${shop.daily.reward} 枚` : "") + `，共支出 ${shop.daily.expense} 枚。`,
         ...(recent.length ? ["近几天", ...recent] : ["完成一天营业后，这里会留下收支记录。"]),
       ].join("\n"),
@@ -633,10 +706,10 @@
         ...(shop.phase === "ready" ? [{ label: "今日推荐", description: shop.recommendation ? recipes[shop.recommendation].name : "在小黑板上写下今天推荐的餐点", run: () => openRecommendation(api) }] : []),
         { label: "窗台花盆", description: [0, 1].map(slot => garden.describe(shop, slot)).join(" / "), run: () => garden.open(api) },
         { label: "街坊委托", description: commissions.describe(shop), run: () => openCommission(api) },
-        { label: "早市补货", run: () => openStock(api) },
+        { label: shop.phase === "ready" ? "早市补货" : "食材库存", run: () => openStock(api) },
         { label: "学习新配方", run: () => openRecipes(api) },
         { label: "布置咖啡馆", run: () => openDecorations(api) },
-        { label: "咖啡馆账本", run: () => openLedger(api) },
+        { label: "咖啡馆账本", description: finances.describe(shop), run: () => openLedger(api) },
         { label: shop.phase === "open" ? "营业牌 · 打烊" : shop.phase === "ready" ? "营业牌 · 开门" : "营业小结", run: () => openSign(api) },
       ],
     });
@@ -649,7 +722,8 @@
       makeProp("shopCommission", "委托", "commissionLetter", 203, 324, { showLabel: true, remote: true, w: 48, sealed: Boolean(shop.commission?.completed) }),
       makeProp("shopWindow", "窗边", "window", 307, 315, { remote: true, w: 74, weather: shop.weather }),
       ...garden.props(shop),
-      makeProp("shopLedger", "账本", "order", 48, 423, { showLabel: true, remote: true }),
+      makeProp("shopLedger", "账本", "order", 48, 423, { showLabel: true, remote: true,
+        glow: Boolean(finances.owes(shop) || finances.dueRent(shop)) }),
       makeProp("shopSupply", "补货", "basket", 128, 422, { showLabel: true, remote: true, glow: needsAid(shop) }),
       makeProp("shopKitchen", "制作台", "kettle", 212, 423, { showLabel: true, remote: true }),
       makeProp("shopDog", "玉桂狗", "dog", 31, 497, { w: 45, remote: true, glow: shop.pettedDay === shop.day }),
@@ -661,7 +735,7 @@
     if (shop.tray) {
       const { recipe, variant } = shop.tray;
       props.push(makeProp("shopTray", dishName(recipe, variant), recipes[recipe].art, 307, 423, {
-        draggable: true, showLabel: true, glow: true, recipe, variant: `${recipe}-${variant}`, w: 58,
+        draggable: true, showLabel: true, glow: true, careful: shop.tray.careful, recipe, variant: `${recipe}-${variant}`, w: 58,
       }));
     } else {
       props.push(makeProp("shopTray", shop.craft ? "备餐中的托盘" : "托盘", "servingTray", 307, 423,
@@ -691,7 +765,8 @@
       }
       const changedGarden = garden.initialize(api.flags.shop);
       const changedCommissions = commissions.initialize(api.flags.shop);
-      if (changedGarden || changedCommissions) save(api);
+      const changedFinances = finances.initialize(api.flags.shop);
+      if (changedGarden || changedCommissions || changedFinances) save(api);
     },
     objective(flags) {
       const shop = shopState(flags);
@@ -704,7 +779,10 @@
     },
     hud(flags) {
       const shop = shopState(flags);
-      return [{ label: `第 ${shop.day} 天`, value: weather[shop.weather].name }, { label: "金币", value: String(shop.coins) }];
+      const bill = finances.owes(shop) ? { label: "欠费", value: String(finances.owes(shop)) } :
+        finances.dueRent(shop) ? { label: "今日房租", value: String(finances.rent) } : null;
+      return [{ label: `第 ${shop.day} 天`, value: weather[shop.weather].name }, { label: "金币", value: String(shop.coins) },
+        ...(bill ? [bill] : [])];
     },
     hint(flags) {
       const shop = shopState(flags);
@@ -728,7 +806,7 @@
       }
       const order = shop.orders[next];
       if (!canMake(shop, recipeVariant(order.recipe, order.variant).needs)) {
-        return { ids: ["shopSupply", `shopGuest${next}`], text: `${guests[order.guest].name}点的${dishName(order.recipe, order.variant)}还缺食材。去补货，或先做其他街坊的单。` };
+        return { ids: ["shopSupply", `shopGuest${next}`], text: `${guests[order.guest].name}的单还缺食材。先做存货够的餐点，明早开门前记得备货。` };
       }
       return { ids: [`shopGuest${next}`, "shopKitchen"], text: `${guests[order.guest].name}点了${dishName(order.recipe, order.variant)}。选好做法，再把餐点递过去。` };
     },

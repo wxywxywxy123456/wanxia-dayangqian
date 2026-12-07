@@ -98,6 +98,11 @@
     control.style.top = (y + (height - HEIGHT) / 2) / height * 100 + "%";
   }
 
+  function placeTarget(run) {
+    const position = stepFor(run).spots?.[run.units]?.position || window.WorkbenchArt?.positions?.target || [220, 251];
+    placeHit(run.ui.target, position, run.ui.canvas.height);
+  }
+
   function resizeStage(run) {
     const { ui } = run;
     const { width, height } = ui.stage.getBoundingClientRect();
@@ -106,7 +111,7 @@
     if (ui.canvas.height !== logicalHeight) ui.canvas.height = logicalHeight;
     const positions = window.WorkbenchArt?.positions;
     placeHit(ui.ingredient, positions?.source || [92, 355], logicalHeight);
-    placeHit(ui.target, positions?.target || [220, 251], logicalHeight);
+    placeTarget(run);
   }
 
   function setSelection(run, selected) {
@@ -126,7 +131,38 @@
   }
 
   function limitFor(step) {
-    return step.count || 1;
+    return step.segments?.length || step.count || 1;
+  }
+
+  function goldRange(run) {
+    const step = stepFor(run);
+    return step.segments?.[run.units]?.ideal || step.ideal || [.45, .7];
+  }
+
+  function levelBeforePour(run) {
+    const previous = stepFor(run).segments?.[run.units - 1]?.ideal;
+    return previous ? (previous[0] + previous[1]) / 2 : 0;
+  }
+
+  function resetGauge(run) {
+    const level = levelBeforePour(run);
+    const percent = String(Math.round(level * 100));
+    run.ui.slider.min = percent;
+    run.ui.slider.value = percent;
+    updateGauge(run, level);
+  }
+
+  function readingAt(run, time) {
+    const step = stepFor(run);
+    const duration = step.duration || (step.kind === "heat" ? HEAT_DURATION : POUR_DURATION);
+    const elapsed = Math.max(0, time - run.running.start) / duration;
+    return step.kind === "rhythm" ? elapsed % 1 : levelBeforePour(run) + elapsed;
+  }
+
+  function persistProgress(run) {
+    const state = { index: run.index, units: run.units };
+    if (run.care) state.care = { ...run.care };
+    run.options.onProgress?.(state);
   }
 
   function updateGauge(run, value) {
@@ -138,17 +174,20 @@
     if (gauge.getAttribute("aria-valuenow") !== String(percent)) {
       gauge.setAttribute("aria-valuenow", String(percent));
     }
-    const [low, high] = stepFor(run).ideal || [.45, .7];
+    const [low, high] = goldRange(run);
     gauge.classList.toggle("is-in-zone", run.value >= low && run.value <= high);
   }
 
   function renderStep(run) {
     const { ui, index, units } = run;
     const step = stepFor(run);
-    const precise = step.kind === "heat" || step.kind === "pour";
+    const rhythm = step.kind === "rhythm";
+    const precise = step.kind === "heat" || step.kind === "pour" || rhythm;
     const dropping = step.kind === "drop";
     const count = limitFor(step);
-    const label = step.kind === "heat" ? "火候" : step.target === "planter" ? "浇水量" : "杯内刻度";
+    const spot = step.spots?.[units];
+    const segment = step.segments?.[units];
+    const label = rhythm ? "节拍" : step.kind === "heat" ? "火候" : step.target === "planter" ? "浇水量" : "杯内刻度";
 
     ui.root.dataset.index = String(index);
     ui.root.dataset.kind = step.kind;
@@ -159,15 +198,18 @@
       bar.classList.toggle("is-current", i === index);
     });
     ui.stepTitle.textContent = step.title;
-    ui.cue.textContent = step.instruction;
+    ui.cue.textContent = segment?.instruction || step.instruction;
     ui.ingredient.hidden = !dropping;
     ui.target.hidden = !dropping;
     ui.ingredient.textContent = step.itemLabel || "食材";
-    ui.target.textContent = step.targetLabel || "器具";
+    ui.target.textContent = spot ? "" : step.targetLabel || "器具";
     ui.ingredient.setAttribute("aria-label", "拿起" + ui.ingredient.textContent);
-    ui.target.setAttribute("aria-label", "放入" + ui.target.textContent);
+    ui.target.setAttribute("aria-label", spot ? "摆到" + spot.label : "放入" + ui.target.textContent);
+    ui.target.classList.toggle("is-placement", Boolean(spot));
+    placeTarget(run);
     ui.quantity.hidden = count <= 1;
-    ui.quantity.textContent = units + " / " + count + (step.tallyLabel ? " " + step.tallyLabel : "");
+    ui.quantity.textContent = segment ? "第 " + (units + 1) + " / " + count + " 段"
+      : units + " / " + count + (step.tallyLabel ? " " + step.tallyLabel : "");
     ui.quantity.setAttribute("aria-label", "已完成 " + units + " 次，共 " + count + " 次");
 
     ui.techniques.hidden = dropping;
@@ -180,13 +222,15 @@
     ui.gauge.setAttribute("aria-label", label);
     ui.manual.setAttribute("aria-pressed", String(run.manual));
     ui.manual.textContent = run.manual ? "回到动作操作" : "手动调节";
+    ui.gauge.classList.toggle("is-ranked", Boolean(step.ranked));
     if (precise) {
-      const [low, high] = step.ideal || [.45, .7];
+      const [low, high] = goldRange(run);
       ui.gauge.style.setProperty("--ideal-start", low * 100 + "%");
       ui.gauge.style.setProperty("--ideal-width", (high - low) * 100 + "%");
-      ui.confirm.textContent = step.kind === "heat" ? "确认火候" : "确认用量";
+      ui.confirm.textContent = rhythm ? "确认节拍" : step.kind === "heat" ? "确认火候" : "确认用量";
     }
     ui.action.textContent = step.kind === "tap" ? step.actionLabel || "动手制作" :
+      rhythm ? (run.running ? step.actionLabel : "开始找节拍") :
       step.kind === "heat" ? (run.running ? step.actionLabel || "停火" : step.target === "toaster" ? "开始烘烤" : "开始加热") :
       run.running ? "松手收住" : "按住" + (step.actionLabel || "倒入");
     ui.action.classList.toggle("is-held", Boolean(run.running));
@@ -204,21 +248,24 @@
     const step = stepFor(run);
     if (run.units + 1 < limitFor(step)) {
       run.units++;
-      run.options.onProgress?.({ index: run.index, units: run.units });
+      if (step.kind === "rhythm" && !run.manual) run.running = { start: performance.now(), pointerId: null };
+      resetGauge(run);
+      persistProgress(run);
       renderStep(run);
+      if (step.segments) announce(run, "第一段的用量已记下。", "success");
       return;
     }
     if (run.index + 1 === run.options.steps.length) {
       close();
-      run.options.onComplete?.();
+      run.options.onComplete?.({ careful: Boolean(run.care && run.care.centered >= 2 && run.care.missed === 0) });
       return;
     }
     run.index++;
     run.units = 0;
     run.manual = false;
-    updateGauge(run, 0);
+    resetGauge(run);
     announce(run, "");
-    run.options.onProgress?.({ index: run.index, units: 0 });
+    persistProgress(run);
     renderStep(run);
     if (run.ui.root.contains(document.activeElement) && document.activeElement.hidden) {
       focusStep(run);
@@ -227,7 +274,8 @@
 
   function inTarget(run, clientX, clientY) {
     const { left, right, top, bottom } = run.ui.target.getBoundingClientRect();
-    return clientX >= left - 7 && clientX <= right + 7 && clientY >= top - 7 && clientY <= bottom + 7;
+    const margin = stepFor(run).spots ? 3 : 7;
+    return clientX >= left - margin && clientX <= right + margin && clientY >= top - margin && clientY <= bottom + margin;
   }
 
   function dragPosition(run, event) {
@@ -237,25 +285,50 @@
       y: (event.clientY - box.top) / box.height * height - (height - HEIGHT) / 2 };
   }
 
-  function verifyReading(run) {
+  function inputTime(event) {
+    const now = performance.now();
+    return event?.timeStamp > 0 && event.timeStamp <= now ? event.timeStamp : now;
+  }
+
+  function verifyReading(run, event) {
     const step = stepFor(run);
-    const [low, high] = step.ideal || [.45, .7];
-    run.running = null;
-    if (run.value >= low && run.value <= high) {
+    const [low, high] = goldRange(run);
+    let sample = run.value;
+    if (run.running) {
+      const timestamp = inputTime(event);
+      const current = readingAt(run, timestamp);
+      const stillShowingGold = timestamp - run.lastGaugeFrame <= 200 && sample >= low && sample <= high;
+      // Let a recent frame count if the player acted on gold that was still on screen.
+      if (!stillShowingGold || current >= low && current <= high) sample = current;
+      updateGauge(run, sample);
+    }
+    const fit = sample >= low && sample <= high;
+    if (step.ranked) {
+      if (!fit) {
+        run.care.missed++;
+        persistProgress(run);
+      } else if (!run.manual && Math.abs(sample - (low + high) / 2) <= (high - low) * .26) {
+        run.care.centered++;
+      }
+    }
+    if (fit) {
       accept(run, "brew");
       return;
     }
-    const short = run.value < low;
-    const remark = step.kind === "heat" ? (short ? "火候还差一点，再试一回。" : "火候过了，等它缓一缓再试。") :
+    if (step.kind !== "rhythm") run.running = null;
+    if (step.segments && !run.manual) resetGauge(run);
+    const short = sample < low;
+    const remark = step.kind === "rhythm" ? (short ? "还早了一点，等金色区亮起来。" : "这拍过去了，等下一次金光。") :
+      step.kind === "heat" ? (short ? "火候还差一点，再试一回。" : "火候过了，等它缓一缓再试。") :
       step.target === "planter" ? (short ? "土还没湿透。浇到亮色刻度再松手。" : "水漫到了盆沿。等它渗下去，再试一回。") :
         (short ? "还差一点，倒到亮色刻度再松手。" : "超过刻度了，再试一次。");
     announce(run, remark, "retry");
     renderStep(run);
   }
 
-  function startReading(run, pointerId = null) {
-    run.running = { start: performance.now(), pointerId };
-    updateGauge(run, 0);
+  function startReading(run, pointerId = null, event) {
+    run.running = { start: inputTime(event), pointerId };
+    resetGauge(run);
     announce(run, "");
     renderStep(run);
   }
@@ -269,7 +342,8 @@
     const { ui } = run;
     const selectIngredient = () => {
       setSelection(run, !run.selected);
-      announce(run, run.selected ? "点一下器具放进去。" : "");
+      const spot = stepFor(run).spots?.[run.units];
+      announce(run, run.selected ? (spot ? "点亮着的" + spot.label + "。" : "点一下器具放进去。") : "");
     };
     ui.leave.addEventListener("click", () => {
       close();
@@ -298,8 +372,13 @@
       }
       run.drag = null;
       ui.target.classList.remove("is-aimed");
-      if (inTarget(run, event.clientX, event.clientY)) accept(run, "snap");
-      else announce(run, "还没碰到器具，把食材挪近一点。", "retry");
+      if (inTarget(run, event.clientX, event.clientY)) {
+        accept(run, "snap");
+      } else if (stepFor(run).spots) {
+        run.care.missed++;
+        persistProgress(run);
+        announce(run, "那一角还没亮。把草莓移到亮着的位置。", "retry");
+      } else announce(run, "还没碰到器具，把食材挪近一点。", "retry");
     });
     ui.ingredient.addEventListener("pointercancel", () => {
       run.pointer = null;
@@ -315,36 +394,49 @@
     });
 
     ui.action.addEventListener("click", (event) => {
+      if (event.detail && run.skipPointerClick) {
+        run.skipPointerClick = false;
+        return;
+      }
       const step = stepFor(run);
       if (step.kind === "tap") {
         announce(run, "");
         accept(run, "tap");
-      } else if (step.kind === "heat" || (step.kind === "pour" && event.detail === 0)) {
-        if (run.running) verifyReading(run);
-        else startReading(run);
+      } else if (step.kind === "heat" || step.kind === "rhythm" || (step.kind === "pour" && event.detail === 0)) {
+        if (run.running) verifyReading(run, event);
+        else startReading(run, null, event);
       }
     });
     ui.action.addEventListener("pointerdown", (event) => {
-      if (stepFor(run).kind !== "pour" || event.button !== 0 || run.running) return;
+      run.skipPointerClick = false;
+      if (event.button !== 0) return;
+      const step = stepFor(run);
+      if (step.kind === "rhythm") {
+        run.skipPointerClick = true;
+        if (run.running) verifyReading(run, event);
+        else startReading(run, null, event);
+        return;
+      }
+      if (step.kind !== "pour" || run.running) return;
+      run.skipPointerClick = true;
       event.preventDefault();
       ui.action.setPointerCapture?.(event.pointerId);
-      startReading(run, event.pointerId);
+      startReading(run, event.pointerId, event);
     });
     ui.action.addEventListener("pointerup", (event) => {
-      if (run.running?.pointerId === event.pointerId) verifyReading(run);
+      if (run.running?.pointerId === event.pointerId) verifyReading(run, event);
     });
     ui.action.addEventListener("pointercancel", (event) => {
       if (run.running?.pointerId !== event.pointerId) return;
       run.running = null;
-      updateGauge(run, 0);
+      resetGauge(run);
       renderStep(run);
     });
 
     ui.manual.addEventListener("click", () => {
       run.running = null;
       run.manual = !run.manual;
-      ui.slider.value = "0";
-      updateGauge(run, 0);
+      resetGauge(run);
       announce(run, run.manual ? "把滑块移进亮色区间。" : "");
       renderStep(run);
       (run.manual ? ui.slider : ui.action).focus({ preventScroll: true });
@@ -374,12 +466,15 @@
     if (workshop !== run) return;
     const step = stepFor(run);
     if (run.running) {
-      const duration = step.kind === "heat" ? HEAT_DURATION : POUR_DURATION;
-      updateGauge(run, (time - run.running.start) / duration);
+      const lit = run.ui.gauge.classList.contains("is-in-zone");
+      updateGauge(run, readingAt(run, time));
+      run.lastGaugeFrame = time;
+      if (!lit && step.kind === "rhythm" && run.ui.gauge.classList.contains("is-in-zone")) run.options.sound?.("chime");
     }
     const frame = { step, steps: run.options.steps, recipeId: run.options.recipeId,
       variantId: run.options.variantId, progress: run.value, units: run.units, index: run.index,
       total: run.options.steps.length, holding: Boolean(run.running), time: time / 1000,
+      inZone: run.ui.gauge.classList.contains("is-in-zone"),
       drag: run.drag, selected: run.selected, targeted: Boolean(run.drag?.aimed),
       reduced: motion.matches, status: run.status || (time < run.successUntil ? "success" : null) };
     if (window.WorkbenchArt) {
@@ -422,6 +517,9 @@
     const run = { options, ui, index, units, siblings,
       context: ui.canvas.getContext("2d"), previouslyFocused: document.activeElement,
       value: 0, selected: false, manual: false, running: null, successUntil: 0 };
+    if (options.steps.some(step => step.ranked)) {
+      run.care = { centered: options.state?.care?.centered || 0, missed: options.state?.care?.missed || 0 };
+    }
     workshop = run;
     host.append(ui.root);
     for (const [node] of siblings) node.inert = true;
@@ -432,11 +530,11 @@
     run.visibility = () => {
       if (!document.hidden || !run.running) return;
       run.running = null;
-      updateGauge(run, 0);
+      resetGauge(run);
       renderStep(run);
     };
     document.addEventListener("visibilitychange", run.visibility);
-    updateGauge(run, 0);
+    resetGauge(run);
     renderStep(run);
     run.resize = () => resizeStage(run);
     run.resize();
