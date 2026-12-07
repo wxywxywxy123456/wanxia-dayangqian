@@ -184,10 +184,13 @@
     const rhythm = step.kind === "rhythm";
     const precise = step.kind === "heat" || step.kind === "pour" || rhythm;
     const dropping = step.kind === "drop";
+    const scrubbing = step.kind === "scrub";
+    const cycle = step.kind === "cycle";
     const count = limitFor(step);
     const spot = step.spots?.[units];
     const segment = step.segments?.[units];
-    const label = rhythm ? "节拍" : step.kind === "heat" ? "火候" : step.target === "planter" ? "浇水量" : "杯内刻度";
+    const label = cycle ? "冲洗进度" : step.rinse ? "冲洗水量" :
+      rhythm ? "节拍" : step.kind === "heat" ? "火候" : step.target === "planter" ? "浇水量" : "杯内刻度";
 
     ui.root.dataset.index = String(index);
     ui.root.dataset.kind = step.kind;
@@ -200,20 +203,22 @@
     ui.stepTitle.textContent = step.title;
     ui.cue.textContent = segment?.instruction || step.instruction;
     ui.ingredient.hidden = !dropping;
-    ui.target.hidden = !dropping;
+    ui.target.hidden = !dropping && !scrubbing;
     ui.ingredient.textContent = step.itemLabel || "食材";
-    ui.target.textContent = spot ? "" : step.targetLabel || "器具";
+    ui.target.textContent = spot || scrubbing ? "" : step.targetLabel || "器具";
     ui.ingredient.setAttribute("aria-label", "拿起" + ui.ingredient.textContent);
-    ui.target.setAttribute("aria-label", spot ? "摆到" + spot.label : "放入" + ui.target.textContent);
+    ui.target.setAttribute("aria-label", scrubbing ? step.targetLabel + `，第 ${units + 1} 处` :
+      spot ? "摆到" + spot.label : "放入" + ui.target.textContent);
     ui.target.classList.toggle("is-placement", Boolean(spot));
+    ui.target.classList.toggle("is-scrub", scrubbing);
     placeTarget(run);
     ui.quantity.hidden = count <= 1;
     ui.quantity.textContent = segment ? "第 " + (units + 1) + " / " + count + " 段"
       : units + " / " + count + (step.tallyLabel ? " " + step.tallyLabel : "");
     ui.quantity.setAttribute("aria-label", "已完成 " + units + " 次，共 " + count + " 次");
 
-    ui.techniques.hidden = dropping;
-    ui.gauge.hidden = !precise;
+    ui.techniques.hidden = dropping || scrubbing;
+    ui.gauge.hidden = !precise && !cycle;
     ui.action.hidden = run.manual;
     ui.manual.hidden = !precise;
     ui.slider.hidden = !run.manual;
@@ -223,13 +228,16 @@
     ui.manual.setAttribute("aria-pressed", String(run.manual));
     ui.manual.textContent = run.manual ? "回到动作操作" : "手动调节";
     ui.gauge.classList.toggle("is-ranked", Boolean(step.ranked));
+    ui.gauge.classList.toggle("is-cycle", cycle);
     if (precise) {
       const [low, high] = goldRange(run);
       ui.gauge.style.setProperty("--ideal-start", low * 100 + "%");
       ui.gauge.style.setProperty("--ideal-width", (high - low) * 100 + "%");
       ui.confirm.textContent = rhythm ? "确认节拍" : step.kind === "heat" ? "确认火候" : "确认用量";
     }
-    ui.action.textContent = step.kind === "tap" ? step.actionLabel || "动手制作" :
+    ui.action.disabled = cycle && Boolean(run.running);
+    ui.action.textContent = cycle ? (run.running ? "正在冲洗" : step.actionLabel) :
+      step.kind === "tap" ? step.actionLabel || "动手制作" :
       rhythm ? (run.running ? step.actionLabel : "开始找节拍") :
       step.kind === "heat" ? (run.running ? step.actionLabel || "停火" : step.target === "toaster" ? "开始烘烤" : "开始加热") :
       run.running ? "松手收住" : "按住" + (step.actionLabel || "倒入");
@@ -260,6 +268,8 @@
       run.options.onComplete?.({ careful: Boolean(run.care && run.care.centered >= 2 && run.care.missed === 0) });
       return;
     }
+    run.scrubPointer = null;
+    run.sponge = null;
     run.index++;
     run.units = 0;
     run.manual = false;
@@ -283,6 +293,15 @@
     const height = run.ui.canvas.height;
     return { x: (event.clientX - box.left) / box.width * WIDTH,
       y: (event.clientY - box.top) / box.height * height - (height - HEIGHT) / 2 };
+  }
+
+  function scrubAt(run, event) {
+    const step = stepFor(run);
+    const mark = step.scrubMarks?.[run.units];
+    if (!mark) return;
+    const point = dragPosition(run, event);
+    run.sponge = point;
+    if (Math.hypot(point.x - mark[0], point.y - mark[1]) <= 20) accept(run, "tap");
   }
 
   function inputTime(event) {
@@ -320,6 +339,7 @@
     const short = sample < low;
     const remark = step.kind === "rhythm" ? (short ? "还早了一点，等金色区亮起来。" : "这拍过去了，等下一次金光。") :
       step.kind === "heat" ? (short ? "火候还差一点，再试一回。" : "火候过了，等它缓一缓再试。") :
+      step.rinse ? (short ? "还有泡沫。冲到亮色区再松手。" : "水花溅到碗外了。关水再试一次。") :
       step.target === "planter" ? (short ? "土还没湿透。浇到亮色刻度再松手。" : "水漫到了盆沿。等它渗下去，再试一回。") :
         (short ? "还差一点，倒到亮色刻度再松手。" : "超过刻度了，再试一次。");
     announce(run, remark, "retry");
@@ -334,7 +354,8 @@
   }
 
   function focusStep(run) {
-    const control = stepFor(run).kind === "drop" ? run.ui.ingredient : run.ui.action;
+    const kind = stepFor(run).kind;
+    const control = kind === "drop" ? run.ui.ingredient : kind === "scrub" ? run.ui.target : run.ui.action;
     control.focus({ preventScroll: true });
   }
 
@@ -388,7 +409,30 @@
     ui.ingredient.addEventListener("click", (event) => {
       if (event.detail === 0) selectIngredient();
     });
-    ui.target.addEventListener("click", () => {
+    ui.target.addEventListener("pointerdown", (event) => {
+      if (stepFor(run).kind !== "scrub" || event.button !== 0 || run.scrubPointer != null) return;
+      event.preventDefault();
+      run.scrubPointer = event.pointerId;
+      ui.target.setPointerCapture?.(event.pointerId);
+      scrubAt(run, event);
+    });
+    ui.target.addEventListener("pointermove", (event) => {
+      if (run.scrubPointer === event.pointerId) scrubAt(run, event);
+    });
+    const releaseSponge = (event) => {
+      if (run.scrubPointer !== event.pointerId) return;
+      run.scrubPointer = null;
+      run.sponge = null;
+    };
+    ui.target.addEventListener("pointerup", releaseSponge);
+    ui.target.addEventListener("pointercancel", releaseSponge);
+    ui.target.addEventListener("lostpointercapture", releaseSponge);
+    ui.target.addEventListener("click", (event) => {
+      if (stepFor(run).kind === "scrub") {
+        if (event.detail === 0) accept(run, "tap");
+        return;
+      }
+      if (stepFor(run).kind !== "drop") return;
       if (run.selected) accept(run, "snap");
       else announce(run, "先点食材，或直接拖到这里。");
     });
@@ -402,6 +446,8 @@
       if (step.kind === "tap") {
         announce(run, "");
         accept(run, "tap");
+      } else if (step.kind === "cycle") {
+        if (!run.running) startReading(run, null, event);
       } else if (step.kind === "heat" || step.kind === "rhythm" || (step.kind === "pour" && event.detail === 0)) {
         if (run.running) verifyReading(run, event);
         else startReading(run, null, event);
@@ -470,12 +516,16 @@
       updateGauge(run, readingAt(run, time));
       run.lastGaugeFrame = time;
       if (!lit && step.kind === "rhythm" && run.ui.gauge.classList.contains("is-in-zone")) run.options.sound?.("chime");
+      if (step.kind === "cycle" && run.value >= 1) {
+        accept(run, "snap");
+        return;
+      }
     }
     const frame = { step, steps: run.options.steps, recipeId: run.options.recipeId,
       variantId: run.options.variantId, progress: run.value, units: run.units, index: run.index,
       total: run.options.steps.length, holding: Boolean(run.running), time: time / 1000,
       inZone: run.ui.gauge.classList.contains("is-in-zone"),
-      drag: run.drag, selected: run.selected, targeted: Boolean(run.drag?.aimed),
+      drag: run.drag, sponge: run.sponge, selected: run.selected, targeted: Boolean(run.drag?.aimed),
       reduced: motion.matches, status: run.status || (time < run.successUntil ? "success" : null) };
     if (window.WorkbenchArt) {
       window.WorkbenchArt.draw(run.context, frame);

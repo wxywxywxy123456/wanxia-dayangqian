@@ -133,6 +133,7 @@
           label: route.title, description: `${level(shop, id)}/${route.tiers.length} · ${route.description}`,
           run: () => inspect(api, id, () => open(api, back)),
         })),
+        { label: "洗碗机与帮工", description: "安排打烊后的收拾", run: () => window.CAFE_CLEANUP.settings(api, () => open(api, back)) },
         { label: "返回店务", run: back },
       ],
     });

@@ -162,6 +162,11 @@
   border-radius: 50%;
 }
 
+.workshop-target.is-scrub {
+  width: clamp(5rem, 36%, 9rem);
+  height: clamp(4.5rem, 24%, 8rem);
+}
+
 .workshop-quantity {
   position: absolute;
   right: 0.6rem;
@@ -220,6 +225,19 @@
   width: 2px;
   transform: translateX(-50%);
   background: #fff1ae;
+  content: "";
+}
+
+.workshop-gauge.is-cycle .workshop-gauge-zone,
+.workshop-gauge.is-cycle .workshop-gauge-needle {
+  display: none;
+}
+
+.workshop-gauge.is-cycle::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--reading);
+  background: #a9cbb7;
   content: "";
 }
 

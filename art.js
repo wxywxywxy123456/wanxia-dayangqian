@@ -774,7 +774,8 @@
     child:   { hair: "#513440", sheen: "#8d565e", coat: "#877e9c", shade: "#4e526e", trim: "#eec3a2" },
     grandma: { hair: "#a391a0", sheen: "#d4bcb6", coat: "#826a90", shade: "#5c466b", trim: "#c5a8a3" },
     courier: { hair: "#452d3c", sheen: "#8e6264", coat: "#6a8c84", shade: "#3c5a63", trim: "#f3be8c" },
-    vendor:  { hair: "#544044", sheen: "#8a6b61", coat: "#78946d", shade: "#4e695b", trim: "#ebc797" }
+    vendor:  { hair: "#544044", sheen: "#8a6b61", coat: "#78946d", shade: "#4e695b", trim: "#ebc797" },
+    helper:  { hair: "#593f40", sheen: "#9a6f59", coat: "#759c93", shade: "#536c70", trim: "#f4d4a5" }
   };
 
   function cacheSprite(key, width, height, paint) {
@@ -825,6 +826,9 @@
       } else if (kind === "baker") {
         shape("#dfaf91", [16, 25], [20, 25], [23, 34], [14, 34]);
         rect(ctx, "#9b635e", 15, 31, 7, 1);
+      } else if (kind === "helper") {
+        shape("#dac59b", [14, 27], [22, 27], [23, 35], [12, 35]);
+        rect(ctx, "#b5906d", 16, 31, 5, 2);
       } else {
         rect(ctx, c.trim, 15, 26, 7, 2);
         rect(ctx, c.shade, 17, 28, 1, 4);
@@ -876,6 +880,7 @@
         rect(ctx, "#e28a94", 7, 9, 5, 3);
         rect(ctx, "#fad6ac", 9, 8, 2, 5);
       }
+      if (kind === "helper") rect(ctx, "#dca777", 8, 10, 5, 2);
       if (kind === "courier") {
         shape("#a3664d", [6, 28], [11, 28], [13, 35], [5, 36], [4, 31]);
         rect(ctx, "#f1bb77", 6, 30, 4, 1);
@@ -1041,6 +1046,21 @@
     rect(ctx, "#634549", x - 2, y - 3, 5, 3);
     rect(ctx, bright ? "#9ca06f" : "#b87975", x - 2, y + 4, 6, 5);
     rect(ctx, "#fff0bb", x, y + 5, 2, 1);
+  }
+
+  function cafeSink(ctx, x, y, dirty) {
+    rect(ctx, "#453245", x - 24, y + 9, 48, 5);
+    polygon(ctx, "#d9b999", x - 24, y, x + 24, y, x + 20, y + 10, x - 20, y + 10);
+    rect(ctx, "#7d9692", x - 21, y + 1, 42, 5);
+    rect(ctx, "#4f6773", x - 16, y + 3, 32, 3);
+    rect(ctx, "#704951", x - 17, y - 9, 4, 12);
+    rect(ctx, "#cb986a", x - 16, y - 7, 2, 9);
+    rect(ctx, "#dcb280", x - 16, y - 10, 11, 3);
+    rect(ctx, "#cc986b", x - 7, y - 8, 3, 4);
+    for (let n = 0; n < Math.min(3, dirty); n++) {
+      rect(ctx, "#f4d7af", x + 7, y + 3 - 3 * n, 13, 3);
+      rect(ctx, "#ad7f6d", x + 19, y + 3 - 3 * n, 2, 2);
+    }
   }
 
   function windowPlanter(ctx, x, y, pot, time) {
@@ -1647,6 +1667,22 @@
       rect(ctx, "#b78184", 325, 506, 45, 4);
       rect(ctx, "#f2ba91", 330, 506, 13, 1);
     }
+    if (shop.cleanup?.machine) {
+      rect(ctx, "#4d414e", 66, 360, 32, 33);
+      rect(ctx, "#81a099", 68, 362, 28, 29);
+      rect(ctx, "#477075", 72, 372, 20, 14);
+      rect(ctx, "#9db8a7", 74, 377, 16, 1);
+      rect(ctx, "#e6cf9e", 75, 371, 14, 2);
+      rect(ctx, "#ffe08f", 89, 364, 3, 2);
+    }
+    if (shop.cleanup?.shift === "helper" && shop.phase !== "ready") {
+      ctx.save();
+      ctx.translate(167, 431);
+      ctx.scale(.69, .69);
+      person(ctx, "helper", 0, 0, frame, -1);
+      ctx.restore();
+      if (shop.phase === "summary" && shop.cleanup.washed) sparkle(ctx, 146, 398, 2, "#ffe3a3");
+    }
     const kitchen = shop.upgrades?.levels.kitchen || 0;
     if (kitchen) {
       rect(ctx, "#704650", 243, 439, 38, 2);
@@ -1791,6 +1827,7 @@
         if (prop.open) sparkle(ctx, x + 13, y - 10, 2, "#ffda91");
         break;
       case "gardenPot": windowPlanter(ctx, x, y, prop, frame.time); break;
+      case "sink": cafeSink(ctx, x, y, prop.dirty); break;
       case "window": case "windowMist":
         if (prop.id !== "shopWindow" || !atlasReady(morningAtlas)) cafeWindow(ctx, x, y, prop, frame);
         break;

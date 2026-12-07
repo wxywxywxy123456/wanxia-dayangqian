@@ -769,6 +769,122 @@
     }
   }
 
+  function sinkBasin(ctx) {
+    vesselShadow(ctx, 128, 42);
+    path(ctx, "#492f44", [-63,-27, 63,-27, 67,22, 45,40, -48,40, -66,21]);
+    path(ctx, "#bdc6b3", [-59,-25, 58,-25, 63,18, 43,34, -45,34, -62,18]);
+    path(ctx, "#57777c", [-52,-18, 51,-18, 55,15, 37,28, -38,28, -54,14]);
+    path(ctx, "#354b62", [-47,-13, 47,-13, 50,15, 34,25, -35,25, -49,13]);
+    line(ctx, "#e6dbba", -48, -21, 48, -21, 2);
+    line(ctx, "#809b97", -37, 25, 36, 25);
+    ellipse(ctx, "#253c53", 1, 13, 10, 5);
+    for (const x of [-5, 0, 5]) box(ctx, "#718d8e", x, 12, 2, 2);
+  }
+
+  function rinseTap(ctx) {
+    path(ctx, "#533b45", [12,11, 12,-11, 4,-21, -17,-22, -27,-17, -26,-8, -18,-7, -17,-13, -1,-13, 3,-9, 3,11]);
+    path(ctx, "#c08b59", [9,10, 9,-9, 3,-18, -16,-19, -24,-15, -23,-10, -19,-10, -15,-16, 1,-16, 6,-8, 6,10]);
+    line(ctx, "#ffe19f", -15, -18, 2, -16, 2);
+    bevel(ctx, "#8b5950", -4, 7, 24, 8, 3);
+    box(ctx, "#ebbd81", -2, 7, 18, 2);
+  }
+
+  function dishStack(ctx, details) {
+    if (details.dish === "cup") {
+      const cups = Math.min(3, details.amount || 1);
+      for (let num = cups - 1; num > 0; num--) {
+        ellipse(ctx, "#845f69", 0, 24 + num * 4, 29, 7);
+        ellipse(ctx, "#ebccaa", -1, 23 + num * 4, 29, 6);
+      }
+      mug(ctx, { fill: details.unwashed ? .22 : 0, liquid: "#98664e" });
+    } else {
+      const stacked = Math.min(5, details.amount || 1);
+      vesselShadow(ctx, 102, 31);
+      for (let num = stacked - 1; num >= 0; num--) {
+        ellipse(ctx, "#6c505d", 1, num * 6 + 3, 47, 24);
+        ellipse(ctx, "#c5a393", 0, num * 6 + 1, 45, 22);
+        line(ctx, "#e5c1a3", -25, num * 6 + 20, 20, num * 6 + 20, 2);
+      }
+      ellipse(ctx, "#f5dfba", 0, -1, 45, 21);
+      ellipse(ctx, "#88a197", 0, -1, 36, 17);
+      ellipse(ctx, "#f6dfbc", 0, -1, 33, 15);
+      box(ctx, "#fff3cc", -21, -19, 26, 2);
+      if (details.dish === "mixed") {
+        ctx.save();
+        ctx.translate(12, -9);
+        ctx.scale(.65, .65);
+        mug(ctx, { fill: .18, liquid: "#98664e" });
+        ctx.restore();
+      }
+    }
+    if (details.unwashed) {
+      ellipse(ctx, "#ac795b", -12, 1, 9, 4);
+      box(ctx, "#ab7657", 9, -3, 4, 3);
+      box(ctx, "#bf8462", 5, 9, 6, 3);
+    }
+  }
+
+  function dishRack(ctx) {
+    vesselShadow(ctx, 121, 35);
+    bevel(ctx, "#4d384c", -55, -19, 112, 53, 5);
+    bevel(ctx, "#ab755a", -52, -17, 106, 43, 4);
+    bevel(ctx, "#586875", -47, -13, 95, 36, 4);
+    for (const x of [-39, -27, -14, -1, 12, 25, 38]) {
+      line(ctx, "#956b5a", x, 17, x + 2, -10, 5);
+      line(ctx, "#edbe91", x - 1, 15, x + 1, -10, 2);
+    }
+    line(ctx, "#ffcc99", -42, 25, 42, 25);
+    box(ctx, "#9ab6ac", 18, 18, 6, 2);
+  }
+
+  function dishwasher(ctx, details) {
+    vesselShadow(ctx, 112, 51);
+    bevel(ctx, "#3b394a", -52, -45, 104, 95, 7);
+    bevel(ctx, "#73928b", -49, -43, 97, 88, 5);
+    box(ctx, "#a8bcb0", -44, -41, 86, 16);
+    box(ctx, "#4e6b68", -43, -26, 85, 5);
+    bevel(ctx, "#496571", -40, -18, 79, 57, 6);
+    bevel(ctx, "#afbdab", -37, -15, 74, 51, 5);
+    bevel(ctx, "#354e64", -32, -8, 63, 34, 5);
+    box(ctx, "#788f8b", -27, 21, 48, 3);
+    if (details.loaded) {
+      for (const x of [-21,-8,5,18]) ellipse(ctx, "#e0ceb6", x, 11, 7, 9);
+    } else {
+      for (const x of [-21,-8,5,18]) box(ctx, "#71999d", x, 20, 2, 4);
+    }
+    box(ctx, "#ead9af", -23, -13, 46, 3);
+    box(ctx, details.flow ? "#fbd680" : "#576d68", 24, -36, 7, 4);
+    if (details.flow) {
+      for (let n = 0; n < 9; n++) {
+        const y = 17 - (details.fill * 80 + n * 7) % 27;
+        ellipse(ctx, "#b2e3daaa", -26 + n * 19 % 50, y, 4, 3);
+      }
+    }
+    box(ctx, "#b7c3af", -40, 41, 71, 1);
+  }
+
+  function scrubGuide(ctx, frame, time) {
+    for (const [index, [x, y]] of frame.step.scrubMarks.entries()) {
+      if (index < frame.units) {
+        ellipse(ctx, "#c1e2d7", x - 2, y + 1, 7, 4);
+        ellipse(ctx, "#fff8e2", x + 2, y - 1, 4, 3);
+        continue;
+      }
+      ellipse(ctx, "#ba8465", x, y, 8, 5);
+      ellipse(ctx, "#dbab7a", x - 1, y - 1, 5, 2);
+      if (index === frame.units) {
+        const nudge = frame.reduced ? 0 : Math.round(Math.sin(time * 5));
+        star(ctx, x + 9, y - 7, 4 + nudge);
+        box(ctx, "#fff0b1", x - 12, y, 2, 3);
+      }
+    }
+    const { x, y } = frame.sponge || { x: 93, y: 346 };
+    bevel(ctx, "#665246", x - 13, y - 7, 28, 17, 3);
+    bevel(ctx, "#ddac58", x - 12, y - 8, 25, 12, 3);
+    box(ctx, "#8e9a67", x - 9, y + 4, 18, 4);
+    for (const [dx, dy] of [[-8,-4],[-1,-1],[7,-5]]) box(ctx, "#ffe3a0", x + dx, y + dy, 2, 2);
+  }
+
   function drawSprite(ctx, name, x, y, scale, details) {
     if (!name) return;
     ctx.save();
@@ -810,6 +926,10 @@
       case "osmanthusBloom": herb(ctx, "osmanthus", 0, 18, 1.55); break;
       case "soilStamp": soilStamp(ctx); break;
       case "herbBasket": herbBasket(ctx); break;
+      case "sink": sinkBasin(ctx); break;
+      case "dishStack": dishStack(ctx, details); break;
+      case "dishRack": dishRack(ctx); break;
+      case "dishwasher": dishwasher(ctx, details); break;
     }
     ctx.restore();
   }
@@ -865,11 +985,11 @@
     const color = darkDrink ? "#865342" : /milkTea|honeyLatte/.test(recipe) ? "#dca175" :
       recipe === "mintTea" ? "#b9a962" : /chamomileTea|osmanthusTea/.test(recipe) ? "#e8b759" : "#a7664b";
     return {
-      fill: heat || pour ? value : finished || step.target === "toast" || step.target === "cup" ? 1 : 0,
+      fill: heat || pour || step.kind === "cycle" ? value : finished || step.target === "toast" || step.target === "cup" ? 1 : 0,
       units: step.item === "powder" ? 3 : frame.units,
       filled: heat || handling || step.target === "dripper" && pour,
       liquid: color,
-      flow: pour && frame.holding,
+      flow: (pour || step.kind === "cycle") && frame.holding,
       milk: step.item === "milk" && value > .03 || step.item === "spoon" || finished && /milkTea|honeyLatte/.test(recipe),
       stirred: step.item === "spoon" && frame.units > 0 || finished && recipe === "honeyLatte",
       flips: step.item === "pan" ? frame.units : 0,
@@ -885,11 +1005,13 @@
       mint: finished && recipe === "mintTea",
       floral: recipe === "chamomileTea",
       osmanthus: finished && recipe === "osmanthusTea",
+      dish: step.dish, amount: step.amount, unwashed: step.unwashed, loaded: step.kind === "cycle",
     };
   }
 
   function draw(ctx, frame = {}) {
     const garden = frame.recipeId === "garden";
+    const cleaning = frame.recipeId === "cleanup";
     preload(garden);
     const height = Math.max(HEIGHT, ctx.canvas.height);
     const offset = (height - HEIGHT) / 2;
@@ -912,6 +1034,7 @@
     ctx.scale(ctx.canvas.width / WIDTH, ctx.canvas.height / height);
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(base, 0, 0);
+    if (cleaning) box(ctx, "#273b4d39", 0, 0, WIDTH, height);
     if (step.weather === "rain" && !motion) {
       const windowHeight = height * .31;
       for (let i = 0; i < 11; i++) {
@@ -926,6 +1049,9 @@
     layer.scale(.5, .5);
     workBoard(layer);
     if (item && item !== target && (drop || tapping)) sourceLinen(layer, Boolean(dragging));
+    if (cleaning && target === "dishStack") {
+      drawSprite(layer, "sink", tx, ty, 1.44, details);
+    }
     const aim = drop && (frame.targeted || frame.selected);
     if (aim && !step.spots) {
       ellipse(layer, "#faca867b", tx, ty + 28, 62, 20);
@@ -947,6 +1073,10 @@
     const flip = !motion && rhythm && target === "pan" && frame.status === "success" ? -.1 : 0;
     drawSprite(layer, target, tx, ty, target === "tray" ? 1.15 : TARGET_SCALE, { ...details, tilt: flip });
     if (step.spots) garnishGuide(layer, step.spots, frame.units, aim);
+    if (step.kind === "scrub") {
+      if (!frame.sponge) sourceLinen(layer);
+      scrubGuide(layer, frame, time);
+    }
     if (drop && item && item !== target) {
       const sourceDetails = item === "toast" && target === "tray"
         ? { fill: 1, units: 3, fruit: /apple/i.test(frame.recipeId) ? "apple" : "strawberry",
@@ -964,6 +1094,15 @@
         drawSprite(layer, item, dragging.x, dragging.y - 3, 1.08, sourceDetails);
       } else {
         drawSprite(layer, item, sx, sy - lift, 1, sourceDetails);
+      }
+    } else if (step.rinse) {
+      rinseTap(layer, tx + 33, ty - 48);
+      if (frame.holding) pourStream(layer, "#b9eae0", tx + 13, ty - 56, tx + 4, ty - 7);
+      for (let n = 0; n < 9 - Math.floor(details.fill * 9); n++) {
+        const x = tx - 27 + n * 17 % 57;
+        const y = ty - 12 + n * 11 % 28;
+        ellipse(layer, "#ebf0d8", x, y, 5, 3);
+        box(layer, "#fffbe6", x - 2, y - 2, 2, 1);
       }
     } else if (pour && item && item !== target) {
       const watering = item === "wateringCan";
@@ -1001,7 +1140,7 @@
     if (pour && step.ranked && frame.inZone && frame.holding) {
       star(layer, tx + 29, ty - (target === "dripper" ? 45 : 28), 4);
     }
-    if (!garden && (heat || pour || target === "cup" && tapping)) {
+    if (!garden && !cleaning && (heat || pour || target === "cup" && tapping)) {
       const intensity = Math.max(heat ? details.fill : .36, .12);
       steam(layer, tx + 1, target === "dripper" ? ty - 41 : ty - 32, time, intensity, motion);
     }
