@@ -6,6 +6,7 @@
   const finances = window.CAFE_FINANCES;
   const upgrades = window.CAFE_UPGRADES;
   const cleanup = window.CAFE_CLEANUP;
+  const market = window.CAFE_MARKET;
 
   const ingredients = {
     teaLeaf: { name: "红茶叶", pack: 3, cost: 5 },
@@ -301,12 +302,21 @@
     const supplies = prepNeeds(shop).map(([id, count]) => {
       const short = count - shop.stock[id];
       const item = ingredients[id];
-      if (short > 0 && item.pack) marketCost += Math.ceil(short / item.pack) * item.cost;
-      return `${item.name} · 需 ${count} 份，现有 ${shop.stock[id]} 份` + (short > 0 ? `，缺 ${short} 份` : "");
+      let line = `${item.name} · 需 ${count} 份，现有 ${shop.stock[id]} 份`;
+      if (short > 0) {
+        line += `，缺 ${short} 份`;
+        if (item.pack) {
+          const packs = Math.ceil(short / item.pack);
+          const total = packs * market.price(shop, id);
+          marketCost += total;
+          line += `。补 ${packs} 包需 ${total} 枚`;
+        }
+      }
+      return line;
     });
     api.panel({
       title: "开门前备料单",
-      text: ["按今天的来客和委托估算。早市开门前送货。", "", ...supplies].join("\n"),
+      text: ["按今天的来客、委托和早市价签估算。", "", ...supplies].join("\n"),
       stats: [{ label: "手头", value: `${shop.coins} 枚` }, { label: "预计补货", value: `${marketCost} 枚` }],
       items: [
         { label: "返回营业牌", run: () => openSign(api) },
@@ -451,6 +461,7 @@
     cleanup.nextDay(shop);
     upgrades.nextDay(shop);
     shop.weather = weatherOrder[(shop.day - 1) % weatherOrder.length];
+    market.nextDay(shop, ingredients);
     shop.phase = "ready";
     shop.orders = [];
     shop.recommendation = null;
@@ -463,7 +474,7 @@
 
   function needsAid(shop) {
     return shop.phase === "ready" && shop.lastAidDay !== shop.day && shop.stock.teaLeaf === 0 &&
-      shop.coins < ingredients.teaLeaf.cost;
+      shop.coins < market.price(shop, "teaLeaf");
   }
 
   function openStock(api) {
@@ -477,20 +488,26 @@
       });
       return;
     }
-    const items = Object.entries(ingredients).filter(([, item]) => item.pack).map(([id, item]) => ({
-      label: `${item.name} ×${shop.stock[id]}`,
-      description: `向早市补 ${item.pack} 份 · ${item.cost} 枚`,
-      disabled: shop.coins < item.cost,
-      run: () => {
-        if (shop.coins < item.cost || shop.phase !== "ready") return;
-        shop.stock[id] += item.pack;
-        shop.coins -= item.cost;
-        shop.daily.expense += item.cost;
-        save(api);
-        openStock(api);
-        api.feedback(`早市送到了 ${item.pack} 份${item.name}。`);
-      },
-    }));
+    const quoteDay = shop.market.day;
+    const items = Object.entries(ingredients).filter(([, item]) => item.pack).map(([id, item]) => {
+      const price = market.price(shop, id);
+      const trend = market.trend(shop, id);
+      return {
+        label: `${item.name} ×${shop.stock[id]}`,
+        description: [`一包 ${item.pack} 份`, `${price} 枚`, trend].filter(Boolean).join(" · "),
+        disabled: shop.coins < price,
+        run: () => {
+          if (shop.phase !== "ready" || shop.day !== quoteDay || shop.coins < price) return;
+          shop.stock[id] += item.pack;
+          shop.coins -= price;
+          shop.daily.expense += price;
+          shop.daily.marketExpense = (shop.daily.marketExpense || 0) + price;
+          save(api);
+          openStock(api);
+          api.feedback(`早市送到 ${item.pack} 份${item.name}，花了 ${price} 枚。`);
+        },
+      };
+    });
     if (needsAid(shop)) items.push({
       label: "收下早市留的红茶叶",
       description: "补上 2 份红茶叶，先做两杯清饮红茶。",
@@ -505,7 +522,9 @@
     });
     api.panel({
       title: "早市补货",
-      text: ["点一下想补的食材。翻营业牌后，早市今天就不送货了。",
+      text: [
+        `第 ${quoteDay} 天的价签。翻牌后早市就停止送货。`,
+        ...shop.market.notes,
         `窗台收成 · 鲜薄荷 ${shop.stock.mint} 份，洋甘菊花 ${shop.stock.chamomile} 份` +
           (upgrades.level(shop, "garden") >= 3 ? `，桂花 ${shop.stock.osmanthus} 份。` : "。")].join("\n"),
       stats: cashStats(shop), items,
@@ -792,6 +811,7 @@
           (shop.daily.reward ? `，委托谢礼 ${shop.daily.reward} 枚` : "") +
           (shop.daily.pickupIncome ? `，外带附加收入 ${shop.daily.pickupIncome} 枚` : "") + `，共支出 ${shop.daily.expense} 枚。`,
         shop.daily.weekBonus ? `本周谢礼 ${shop.daily.weekBonus} 枚，已经入账。` : "",
+        shop.daily.marketExpense ? `早市进货 ${shop.daily.marketExpense} 枚，计入今日支出。` : "",
         shop.daily.wages ? `已付阿杏工钱 ${shop.daily.wages} 枚，计入今日支出。` : "",
         ...(recent.length ? ["近几天", ...recent] : ["完成一天营业后，这里会留下收支记录。"]),
       ].join("\n"),
@@ -893,7 +913,8 @@
       const changedCommissions = commissions.initialize(api.flags.shop);
       const changedFinances = finances.initialize(api.flags.shop);
       const changedCleanup = cleanup.initialize(api.flags.shop, dishKind);
-      if (changedUpgrades || changedGarden || changedCommissions || changedFinances || changedCleanup) save(api);
+      const changedMarket = market.initialize(api.flags.shop, ingredients);
+      if (changedUpgrades || changedGarden || changedCommissions || changedFinances || changedCleanup || changedMarket) save(api);
     },
     objective(flags) {
       const shop = shopState(flags);
