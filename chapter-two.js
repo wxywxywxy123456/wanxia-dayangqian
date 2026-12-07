@@ -305,10 +305,10 @@
     },
   ];
   const recipes = [
-    { id: "plain", label: "草莓吐司 · 不撒糖粉", meal: "toast", request: "ch2ChildOrder", served: "ch2ChildServed" },
-    { id: "sugar", label: "草莓吐司 · 撒糖粉", meal: "toast", request: "ch2ChildOrder", served: "ch2ChildServed" },
-    { id: "half", label: "蜂蜜红茶 · 半甜", meal: "teaCup", request: "ch2DriverOrder", served: "ch2DriverServed" },
-    { id: "full", label: "蜂蜜红茶 · 全甜", meal: "teaCup", request: "ch2DriverOrder", served: "ch2DriverServed" },
+    { id: "plain", recipe: "berryToast", variant: "plain", label: "草莓吐司 · 不撒糖粉", meal: "toast", request: "ch2ChildOrder", served: "ch2ChildServed" },
+    { id: "sugar", recipe: "berryToast", variant: "powder", label: "草莓吐司 · 撒糖粉", meal: "toast", request: "ch2ChildOrder", served: "ch2ChildServed" },
+    { id: "half", recipe: "honeyTea", variant: "half", label: "蜂蜜红茶 · 半甜", meal: "teaCup", request: "ch2DriverOrder", served: "ch2DriverServed" },
+    { id: "full", recipe: "honeyTea", variant: "full", label: "蜂蜜红茶 · 全甜", meal: "teaCup", request: "ch2DriverOrder", served: "ch2DriverServed" },
   ];
 
   function awaitingCount(f) {
@@ -334,6 +334,33 @@
     });
   }
 
+  function workOnServiceRecipe(recipe, api) {
+    const f = api.flags;
+    const draft = f.ch2ServiceCraft?.recipeId === recipe.id ? f.ch2ServiceCraft : {
+      recipeId: recipe.id, state: { index: 0, units: 0 },
+    };
+    f.ch2ServiceCraft = draft;
+    save(api);
+    api.workbench({
+      recipeId: recipe.recipe, variantId: recipe.variant, title: recipe.label, state: draft.state,
+      onProgress(state) {
+        if (f.ch2ServiceCraft !== draft) return;
+        draft.state = state;
+        api.save({ silent: true });
+      },
+      onComplete() {
+        if (f.ch2ServiceCraft !== draft) return;
+        f.ch2ServiceCraft = null;
+        f.ch2ServicePrepared = recipe.id;
+        save(api);
+        api.feedback("餐盘备好了。拖给点这道菜的客人。");
+      },
+      onLeave() {
+        api.feedback("这份先留在制作台。点备餐台可以接着做。");
+      },
+    });
+  }
+
   function prepareService(api) {
     const f = api.flags;
     const choices = recipes.filter(recipe => f[recipe.request] && !f[recipe.served]);
@@ -342,17 +369,16 @@
       return;
     }
     const current = recipes.find(recipe => recipe.id === f.ch2ServicePrepared);
+    const pending = choices.find(recipe => recipe.id === f.ch2ServiceCraft?.recipeId);
     api.panel({
       title: "备一份餐",
-      text: current ? `盘上是${current.label}。选一道菜可以重新调好这份餐。` : "看清订单里的小要求，再动手做一份。",
+      text: pending
+        ? `${pending.label}还在制作台上。可以接着做，或换一道从头开始。`
+        : current ? `盘上是${current.label}。也可以回到制作台重做一份。` : "看清订单里的小要求，再动手做一份。",
       items: choices.map(recipe => ({
         label: recipe.label,
-        run() {
-          api.closePanel();
-          mark(api, "ch2ServicePrepared", recipe.id);
-          api.sound("snap");
-          api.feedback("餐盘备好了。拖给点这道菜的客人。");
-        },
+        description: pending === recipe ? "继续上次的制作步骤" : undefined,
+        run: () => workOnServiceRecipe(recipe, api),
       })),
     });
   }
@@ -373,6 +399,7 @@
     objective(f) {
       if (servedCount(f) === customers.length) return "拿起柜台上的钥匙，自己开店";
       if (f.ch2ServicePrepared) return "把备好的餐送给对的客人";
+      if (f.ch2ServiceCraft) return "到备餐台，继续手上的餐点";
       if (awaitingCount(f)) return "到备餐台，照着点单要求做一份";
       return "点窗边的客人问问他们想点什么";
     },
@@ -452,6 +479,7 @@
       }
       f[customer.served] = true;
       f.ch2ServicePrepared = null;
+      if (recipes.find(item => item.id === f.ch2ServiceCraft?.recipeId)?.served === customer.served) f.ch2ServiceCraft = null;
       save(api);
       speak(api, customer.name, customer.thanks);
       return true;

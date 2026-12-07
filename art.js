@@ -1524,6 +1524,26 @@
       rect(ctx, "#b78184", 325, 506, 45, 4);
       rect(ctx, "#f2ba91", 330, 506, 13, 1);
     }
+    if (shop.phase === "open") {
+      for (const [index, order] of shop.orders.entries()) {
+        if (!order.served) continue;
+        const guest = frame.props.find(prop => prop.id === `shopGuest${index}`);
+        if (!guest) continue;
+        const x = guest.x + 24;
+        const y = ground - 26;
+        rect(ctx, "#583c49", x - 12, y + 2, 4, 22);
+        rect(ctx, "#583c49", x + 9, y + 2, 4, 22);
+        rect(ctx, "#a57262", x - 18, y - 2, 36, 6);
+        rect(ctx, "#d5a787", x - 15, y - 2, 30, 2);
+        ctx.save();
+        ctx.translate(x, y - 9);
+        ctx.scale(.66, .66);
+        if (order.recipe === "berryToast" || order.recipe === "appleToast") {
+          bread(ctx, 0, 0, true, order.recipe, `${order.recipe}-${order.variant}`);
+        } else teaCup(ctx, 0, 0, frame.time, order.recipe);
+        ctx.restore();
+      }
+    }
   }
 
   function sceneEffect(ctx, frame) {

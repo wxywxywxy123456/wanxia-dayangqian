@@ -1,0 +1,752 @@
+(() => {
+  "use strict";
+
+  const WIDTH = 390;
+  const HEIGHT = 480;
+  const positions = Object.freeze({
+    source: Object.freeze([92, 355]),
+    target: Object.freeze([220, 251]),
+  });
+  const ink = "#332231";
+  const dark = "#55343f";
+  const gold = "#ffc781";
+  const cream = "#fff0ba";
+  const ivory = "#fae1bf";
+  const pale = "#f9dcc1";
+  const shade = "#b98688";
+  const wood = "#926047";
+  const copper = "#bf7353";
+  const copperLight = "#eea97b";
+  const bronze = "#885047";
+  const base = document.createElement("canvas");
+  const sprites = document.createElement("canvas");
+  base.width = WIDTH;
+  base.height = HEIGHT;
+  sprites.width = WIDTH / 2;
+  sprites.height = HEIGHT / 2;
+  const baseContext = base.getContext("2d");
+  const spriteContext = sprites.getContext("2d");
+  const backdrop = new Image();
+  let baked = false;
+  let bakedWithImage = false;
+  let bakedHeight = HEIGHT;
+
+  function preload() {
+    if (!backdrop.getAttribute("src")) {
+      backdrop.decoding = "async";
+      backdrop.src = "assets/workbench.webp";
+    }
+  }
+
+  function box(ctx, color, x, y, w, h) {
+    if (w < 1 || h < 1) return;
+    ctx.fillStyle = color;
+    ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+  }
+
+  function path(ctx, color, points) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(points[0], points[1]);
+    for (let i = 2; i < points.length; i += 2) ctx.lineTo(points[i], points[i + 1]);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function bevel(ctx, color, x, y, w, h, corner = 5) {
+    path(ctx, color, [
+      x + corner, y, x + w - corner, y, x + w, y + corner, x + w, y + h - corner,
+      x + w - corner, y + h, x + corner, y + h, x, y + h - corner, x, y + corner,
+    ]);
+  }
+
+  function ellipse(ctx, color, x, y, rx, ry) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function line(ctx, color, x1, y1, x2, y2, width = 2) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  }
+
+  function pourStream(ctx, color, x, y, landingX, landingY) {
+    const drawRibbon = (stroke, width, offset) => {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(x + offset, y);
+      ctx.quadraticCurveTo(x - 3, y + 14, landingX + offset, landingY);
+      ctx.stroke();
+    };
+    drawRibbon("#9e6953bd", 8, 1);
+    drawRibbon(color, 4, 0);
+    star(ctx, landingX, landingY + 1, 4, "#ffe2ae");
+  }
+
+  function star(ctx, x, y, size, color = cream) {
+    box(ctx, color, x - size, y - 1, size * 2 + 1, 2);
+    box(ctx, color, x - 1, y - size, 2, size * 2 + 1);
+    box(ctx, "#fff4c4", x - 1, y - 1, 2, 2);
+  }
+
+  function bakeBackdrop(height) {
+    const ready = backdrop.complete && backdrop.naturalWidth > 0;
+    if (baked && ready === bakedWithImage && height === bakedHeight) return;
+    baked = true;
+    bakedWithImage = ready;
+    bakedHeight = height;
+    base.height = height;
+    const offset = (height - HEIGHT) / 2;
+    const ctx = baseContext;
+    const wash = ctx.createLinearGradient(0, 0, 0, height);
+    wash.addColorStop(0, "#383344");
+    wash.addColorStop(.39, "#89605f");
+    wash.addColorStop(.45, "#865345");
+    wash.addColorStop(1, "#57363c");
+    box(ctx, wash, 0, 0, WIDTH, height);
+    if (ready) {
+      const scale = Math.max(WIDTH / backdrop.naturalWidth, height / backdrop.naturalHeight);
+      const w = backdrop.naturalWidth * scale;
+      const h = backdrop.naturalHeight * scale;
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(backdrop, (WIDTH - w) / 2, (height - h) / 2, w, h);
+    } else {
+      ctx.save();
+      ctx.translate(0, offset);
+      box(ctx, "#665564", 109, 18, 210, 156);
+      box(ctx, "#94737a", 120, 28, 190, 126);
+      box(ctx, "#c88c74", 127, 36, 175, 107);
+      box(ctx, "#edb18d", 134, 42, 161, 92);
+      path(ctx, "#bd8786", [133, 119, 162, 93, 184, 98, 215, 70, 263, 103, 298, 81, 298, 143, 133, 143]);
+      path(ctx, "#886478", [125, 126, 166, 113, 196, 128, 223, 102, 245, 118, 274, 96, 303, 119, 303, 145, 125, 145]);
+      box(ctx, "#563b47", 213, 32, 10, 122);
+      box(ctx, "#563b47", 121, 84, 188, 8);
+      box(ctx, "#e9ae8c", 109, 151, 209, 4);
+      box(ctx, "#563744", 0, 182, WIDTH, 17);
+      box(ctx, "#ad6d53", 0, 182, WIDTH, 3);
+      ctx.restore();
+    }
+    const vignette = ctx.createRadialGradient(197, 234 + offset, 92, 186, 248 + offset, Math.max(290, height * .56));
+    vignette.addColorStop(0, "rgba(46,27,33,0)");
+    vignette.addColorStop(1, "rgba(32,18,44,.59)");
+    box(ctx, vignette, 0, 0, WIDTH, height);
+    if (!ready) {
+      for (let n = 0; n < 31 + Math.floor(offset / 9); n++) {
+        const x = (n * 49 + 17) % WIDTH;
+        const y = 205 + offset + Math.floor(n * 43 % (260 + offset));
+        box(ctx, n % 3 ? "#835546" : "#a66c53", x, y, 22 + n * 12 % 100, 1);
+      }
+      for (const y of [216, 282, 380, 467]) {
+        box(ctx, "#523641", 0, y + offset, WIDTH, 3);
+        box(ctx, "#a56b56", 0, y + offset + 3, WIDTH, 1);
+      }
+    }
+  }
+
+  function workBoard(ctx) {
+    // A worn pastry board separates clickable tools from the shop behind it.
+    path(ctx, "#2d1b2c9c", [131, 237, 310, 228, 349, 296, 339, 319, 111, 327, 101, 304]);
+    path(ctx, "#482d38", [131, 220, 307, 220, 347, 288, 344, 306, 338, 312, 109, 312, 99, 304, 101, 286]);
+    path(ctx, "#a46a56", [131, 220, 307, 220, 347, 288, 337, 300, 111, 300, 101, 286]);
+    path(ctx, "#cc9370", [134, 224, 303, 224, 340, 287, 332, 294, 114, 294, 108, 286]);
+    path(ctx, "#b47b5c", [136, 229, 301, 229, 332, 284, 327, 289, 121, 289, 116, 284]);
+    line(ctx, "#ffd49b", 133, 225, 303, 225);
+    line(ctx, "#e2a976", 110, 295, 334, 295);
+    for (let i = 0; i < 21; i++) {
+      const x = 130 + (i * 43 + 3) % 168;
+      const y = 230 + i * 19 % 49;
+      box(ctx, i % 3 === 0 ? "#ce936e" : "#a86f57", x, y, 8 + i * 7 % 29, 1);
+    }
+    box(ctx, "#6c4747", 118, 302, 210, 4);
+    line(ctx, "#ddb186", 117, 292, 332, 292, 1);
+  }
+
+  function sourceLinen(ctx, dim = false) {
+    const x = 92;
+    const y = 372;
+    ellipse(ctx, "#3921339c", x + 4, y + 9, 56, 20);
+    path(ctx, "#775265", [42, 353, 133, 347, 151, 382, 122, 396, 41, 389, 34, 375]);
+    path(ctx, dim ? "#ba9a97" : "#dfb79b", [42, 352, 133, 346, 148, 379, 120, 392, 42, 385, 36, 375]);
+    path(ctx, "#ad827b", [36, 375, 72, 374, 75, 386, 42, 385]);
+    line(ctx, "#f5d5ac", 45, 356, 132, 352, 2);
+    line(ctx, "#c09288", 44, 382, 118, 388, 2);
+    for (let i = 0; i < 9; i++) {
+      const sx = 46 + i * 8;
+      box(ctx, "#f5d5ac", sx, 380 + Math.floor(i / 3), 3, 2);
+    }
+  }
+
+  function vesselShadow(ctx, width = 82, y = 30) {
+    ellipse(ctx, "#4630429c", 4, y, width / 2, 9);
+    ellipse(ctx, "#422a3c69", 8, y + 2, width * .43, 6);
+  }
+
+  function mug(ctx, details) {
+    const level = Math.min(1, Math.max(0, details.fill || 0));
+    const liquid = details.liquid || "#b66b4e";
+    if (!details.small) vesselShadow(ctx, 73, 29);
+    ellipse(ctx, "#684655", 0, 28, 35, 10);
+    ellipse(ctx, "#d9a5a0", 0, 25, 34, 9);
+    ellipse(ctx, ivory, -2, 22, 31, 8);
+    ellipse(ctx, "#b98e96", 0, 21, 23, 5);
+    bevel(ctx, ink, 17, -15, 25, 29, 8);
+    bevel(ctx, "#e5bca7", 20, -13, 17, 23, 6);
+    bevel(ctx, "#6e4b55", 23, -9, 10, 14, 4);
+    path(ctx, "#432f43", [-30, -21, 29, -21, 26, 14, 20, 23, 13, 26, -15, 26, -25, 15]);
+    path(ctx, shade, [-28, -19, 27, -19, 23, 14, 16, 22, -15, 22, -23, 14]);
+    path(ctx, ivory, [-26, -18, 22, -18, 19, 13, 12, 19, -13, 18, -21, 12]);
+    path(ctx, "#fff0cf", [-23, -13, -15, -11, -11, 13, -15, 15, -20, 8]);
+    if (level > 0) {
+      const fillHeight = Math.round(level * 23);
+      path(ctx, liquid, [
+        -19 + (23 - fillHeight) * .12, 14 - fillHeight, 18 - (23 - fillHeight) * .09, 14 - fillHeight,
+        16, 13, 10, 18, -12, 17, -17, 12,
+      ]);
+      box(ctx, "#fff5cb96", -12, 15 - fillHeight, 20, 2);
+    }
+    box(ctx, "#ffffffa2", -22, -12, 3, 19);
+    box(ctx, "#ffe0ca9e", -17, 7, 2, 6);
+    ellipse(ctx, "#c69392", 0, -19, 30, 9);
+    ellipse(ctx, "#fae3bf", 0, -21, 29, 8);
+    ellipse(ctx, "#926461", 0, -21, 24, 5);
+    if (level > .62) {
+      ellipse(ctx, liquid, 0, -20, 21, 4);
+      box(ctx, "#fbcc95", -10, -22, 12, 1);
+      box(ctx, "#edb48b", 10, -19, 5, 1);
+    } else {
+      ellipse(ctx, "#7e5359", 0, -21, 21, 3);
+      box(ctx, "#c59b99", -8, -18, 16, 1);
+    }
+    box(ctx, "#fff6dc", -16, -26, 21, 2);
+    box(ctx, "#a66e7c", -16, 13, 28, 2);
+    if (details.milk) {
+      ellipse(ctx, "#f7dfb2", 1, -20, 8, 2.5);
+      box(ctx, "#e0b184", 2, -21, 5, 1);
+    }
+    if (details.honey) {
+      ellipse(ctx, "#d9995d", -3, -20, 10, 2.5);
+      box(ctx, "#f9d184", -9, -21, 9 + details.honey * 2, 1);
+      box(ctx, "#f6b87a", 2, -19, 4, 1);
+    }
+  }
+
+  function kettle(ctx, details) {
+    if (!details.tilt) vesselShadow(ctx, 87, 28);
+    bevel(ctx, ink, 12, -34, 39, 49, 10);
+    bevel(ctx, "#814e49", 16, -31, 33, 43, 9);
+    bevel(ctx, "#362532", 19, -25, 24, 31, 5);
+    box(ctx, "#f4bc8b", 27, -32, 11, 3);
+    box(ctx, "#af725a", 45, -23, 3, 18);
+    path(ctx, ink, [-38, 9, -50, -1, -58, -26, -55, -33, -48, -32, -46, -22, -36, -13]);
+    path(ctx, copper, [-36, 4, -47, -3, -55, -28, -51, -29, -44, -14, -36, -10]);
+    line(ctx, "#f2b27d", -53, -27, -45, -7, 3);
+    bevel(ctx, ink, -40, -22, 78, 50, 14);
+    bevel(ctx, copper, -37, -19, 72, 43, 13);
+    path(ctx, bronze, [23, -12, 35, 0, 35, 16, 26, 23, -24, 23, -32, 17, 16, 17]);
+    path(ctx, copperLight, [-34, -3, -24, -16, -16, -17, -22, -8, -23, 8, -29, 12, -34, 8]);
+    box(ctx, "#f9cb8e", -26, -8, 3, 13);
+    box(ctx, "#ec9d73", -16, -13, 28, 3);
+    box(ctx, "#e99a70", -15, 12, 34, 2);
+    const lidX = details.open ? 10 : 0;
+    const lidY = details.open ? -9 : 0;
+    if (details.open) {
+      ellipse(ctx, "#a96557", -4, -19, 24, 7);
+      ellipse(ctx, "#593b44", -3, -19, 19, 4);
+      box(ctx, "#ecb98c", -16, -15, 26, 2);
+    }
+    bevel(ctx, "#6c4249", -22 + lidX, -26 + lidY, 42, 8, 4);
+    bevel(ctx, "#f0a879", -21 + lidX, -26 + lidY, 38, 5, 3);
+    bevel(ctx, ink, -7 + lidX, -33 + lidY, 10, 7, 2);
+    box(ctx, "#d78d65", -5 + lidX, -32 + lidY, 6, 2);
+    if (details.fill > .18) box(ctx, "#fdc878", -19, -10, 3, 13);
+  }
+
+  function cookingPot(ctx, details, shallow = false) {
+    const rim = shallow ? -14 : -23;
+    const feet = shallow ? 19 : 28;
+    if (!details.tilt) vesselShadow(ctx, 112, feet + 3);
+    for (const side of [-1, 1]) {
+      const x = side * (shallow ? 47 : 44) - 9;
+      bevel(ctx, ink, x, rim + 5, 20, 9, 3);
+      bevel(ctx, "#b98473", x + 2, rim + 5, 14, 4, 2);
+    }
+    const cobalt = shallow ? "#966158" : "#646181";
+    const cobaltDark = shallow ? "#63434c" : "#403e62";
+    path(ctx, ink, [-44, rim, 44, rim, 41, feet - 4, 30, feet + 3, -30, feet + 3, -41, feet - 4]);
+    path(ctx, cobaltDark, [-42, rim, 42, rim, 38, feet - 6, 27, feet, -26, feet, -38, feet - 6]);
+    path(ctx, cobalt, [-38, rim, 36, rim, 30, feet - 7, -25, feet - 6, -34, feet - 13]);
+    line(ctx, shallow ? "#c7876f" : "#a38ca6", -34, rim + 12, 30, rim + 14);
+    box(ctx, "#f6cfad", -34, rim + 12, 4, 10);
+    ellipse(ctx, "#d69c83", 0, rim, 43, 12);
+    ellipse(ctx, "#513744", 0, rim, 38, 9);
+    ellipse(ctx, details.fill > 0 ? "#a25f41" : "#73505b", 0, rim + 1, 34, 7);
+    line(ctx, "#f4cc9f", -24, rim - 8, 25, rim - 8, 2);
+    if (details.apple || details.fill > .25) {
+      for (const [x, y] of [[-20, -1], [-10, 3], [3, -1], [16, 1], [23, -2]]) {
+        bevel(ctx, "#c87c46", x, rim + y, 8, 5, 2);
+        box(ctx, "#f4b86a", x + 1, rim + y, 4, 2);
+      }
+      if (details.cinnamon) {
+        line(ctx, "#75463a", -16, rim - 3, 0, rim + 3, 3);
+        line(ctx, "#e2a16f", -13, rim - 2, -3, rim + 1, 1);
+      }
+    }
+  }
+
+  function dripper(ctx, details) {
+    ctx.save();
+    ctx.translate(0, 25);
+    ctx.scale(.86, .86);
+    mug(ctx, { ...details, small: true, fill: details.fill * .92, liquid: "#825047" });
+    ctx.restore();
+    bevel(ctx, dark, -38, 5, 76, 7, 3);
+    bevel(ctx, "#ddb199", -37, 4, 73, 4, 2);
+    bevel(ctx, ink, 24, -26, 25, 24, 7);
+    bevel(ctx, "#c89482", 27, -24, 17, 17, 5);
+    bevel(ctx, dark, 29, -21, 11, 10, 4);
+    path(ctx, ink, [-35, -33, 35, -33, 19, 8, -19, 8]);
+    path(ctx, "#e3ad96", [-33, -31, 33, -31, 17, 5, -18, 5]);
+    for (const rib of [-24, -11, 4, 18]) {
+      line(ctx, "#b97878", rib, -25, rib * .58, 3, 3);
+      line(ctx, "#f6c6a3", rib + 4, -24, rib * .58 + 3, 3, 1);
+    }
+    ellipse(ctx, "#f5ccae", 0, -31, 36, 8);
+    ellipse(ctx, "#8c5f65", 0, -31, 30, 5);
+    if (details.fill) {
+      ellipse(ctx, "#70463e", 0, -30, 24, 4);
+      ellipse(ctx, "#bd8060", -3, -30, 15, 3);
+      ellipse(ctx, "#98644b", -3, -30, 10, 2);
+    }
+    if (details.flow) box(ctx, "#bd8057", -1, 11, 3, 6);
+  }
+
+  function grinder(ctx, details) {
+    vesselShadow(ctx, 88, 32);
+    bevel(ctx, ink, -41, -10, 82, 43, 5);
+    bevel(ctx, "#76463f", -38, -8, 76, 37, 4);
+    box(ctx, "#a86b4d", -35, -5, 68, 29);
+    box(ctx, "#bc835a", -33, -4, 55, 3);
+    box(ctx, "#865544", -35, 21, 68, 4);
+    bevel(ctx, "#603c41", -25, 3, 49, 21, 3);
+    bevel(ctx, "#cb9066", -23, 5, 45, 17, 2);
+    bevel(ctx, "#ad7859", -20, 6, 40, 13, 1);
+    box(ctx, "#4e3644", -6, 9, 12, 6);
+    box(ctx, "#f2c584", -5, 9, 10, 3);
+    for (const x of [-31, 28]) box(ctx, "#dfae76", x, 3, 3, 4);
+    ellipse(ctx, "#69434a", 0, -11, 32, 11);
+    ellipse(ctx, "#c18357", 0, -14, 31, 9);
+    ellipse(ctx, "#583a41", 0, -15, 24, 6);
+    if (details.units || details.filled) {
+      for (let i = 0; i < 8; i++) {
+        const bx = i * 19 % 36 - 17;
+        const by = -17 + i * 7 % 5;
+        ellipse(ctx, "#9b6950", bx, by, 4, 2);
+      }
+    }
+    box(ctx, "#62434c", -3, -34, 6, 22);
+    box(ctx, "#c4a0a0", -2, -34, 2, 17);
+    const angle = (details.units || 0) * 1.71 - .32;
+    const endX = Math.round(Math.cos(angle) * 29);
+    const endY = Math.round(Math.sin(angle) * 11) - 33;
+    line(ctx, ink, 0, -34, endX, endY, 6);
+    line(ctx, "#dab29a", -1, -35, endX - 2, endY - 1, 2);
+    bevel(ctx, "#5b3945", endX - 5, endY - 8, 12, 13, 4);
+    bevel(ctx, "#c48159", endX - 4, endY - 7, 8, 10, 3);
+  }
+
+  function toaster(ctx, details) {
+    vesselShadow(ctx, 102, 32);
+    box(ctx, "#542f42", -31, 23, 14, 9);
+    box(ctx, "#542f42", 23, 23, 13, 9);
+    bevel(ctx, ink, -49, -25, 98, 53, 12);
+    bevel(ctx, "#c38e82", -46, -23, 92, 47, 10);
+    bevel(ctx, "#efbb9b", -44, -20, 86, 37, 9);
+    bevel(ctx, "#ffddae", -42, -18, 77, 20, 6);
+    bevel(ctx, "#804957", -27, -16, 55, 8, 3);
+    bevel(ctx, details.fill > .28 ? "#d87546" : "#58384b", -24, -14, 49, 4, 2);
+    if (details.filled) {
+      ctx.save();
+      ctx.translate(0, -24 - Math.round(details.fill * 5));
+      ctx.scale(.62, .62);
+      toast(ctx, { fill: details.fill, bare: true });
+      ctx.restore();
+      box(ctx, "#69424d", -30, -10, 60, 5);
+    }
+    box(ctx, "#bb7368", -39, 11, 76, 10);
+    box(ctx, "#edaa86", -34, 9, 52, 3);
+    bevel(ctx, "#835461", 23, 1, 13, 15, 4);
+    bevel(ctx, "#e0a384", 24, 3, 10, 10, 4);
+    const angle = Math.max(0, details.fill) * 3.7 - 2.5;
+    line(ctx, "#5a3c49", 29, 8, 29 + Math.cos(angle) * 4, 8 + Math.sin(angle) * 4, 2);
+    box(ctx, "#7d535d", 40, -7, 4, 22);
+    box(ctx, "#a96c66", 43, details.fill > 0 ? 5 : -4, 9, 5);
+    box(ctx, "#e2ac86", 43, details.fill > 0 ? 5 : -4, 7, 2);
+  }
+
+  function berry(ctx, x, y, scale = 1) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    path(ctx, "#7b3c52", [-11, -4, -7, -10, 7, -10, 12, -3, 8, 6, 1, 11, -5, 8]);
+    path(ctx, "#d65a62", [-9, -3, -6, -8, 6, -8, 10, -2, 6, 6, 1, 9, -5, 6]);
+    path(ctx, "#ed8372", [-6, -6, 3, -7, 6, -3, 2, 3, -5, 4, -8, 0]);
+    path(ctx, "#586943", [-8, -8, -11, -12, -3, -11, 0, -15, 3, -11, 9, -14, 8, -8, 0, -6]);
+    box(ctx, "#a4aa62", -5, -11, 10, 2);
+    for (const [sx, sy] of [[-5,-3], [2,-4], [6,1], [-1,1], [-4,4], [2,6]]) box(ctx, "#ffd394", sx, sy, 2, 2);
+    ctx.restore();
+  }
+
+  function slicedApple(ctx, x, y, scale = 1, caramel = false) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    path(ctx, caramel ? "#87503f" : "#b45458", [-13, 9, -7, -5, 5, -11, 14, -8, 17, -2, 8, 6, -2, 10]);
+    path(ctx, caramel ? "#dfa062" : "#ffdda1", [-11, 7, -5, -4, 6, -9, 13, -7, 15, -2, 7, 5, -1, 8]);
+    line(ctx, "#fff2ba", -2, -4, 7, -7, 2);
+    box(ctx, "#f2bb80", 1, 4, 7, 2);
+    ctx.restore();
+  }
+
+  function toast(ctx, details) {
+    const char = details.fill > .5;
+    const bare = details.bare;
+    const edge = char ? "#9c544b" : "#a96d58";
+    if (!bare) vesselShadow(ctx, 100, 29);
+    if (!bare) {
+      ellipse(ctx, "#946b79", 0, 15, 48, 22);
+      ellipse(ctx, ivory, -2, 12, 47, 20);
+      ellipse(ctx, "#ce9d96", 0, 13, 38, 16);
+      ellipse(ctx, "#f6cea4", 0, 13, 32, 13);
+    }
+    path(ctx, "#533642", [-29, -18, -23, -26, -10, -31, 16, -31, 27, -25, 32, -14, 29, -4, 26, -1, 28, 21, 22, 28, -22, 28, -28, 22, -26, -1, -31, -7]);
+    path(ctx, edge, [-27, -17, -21, -24, -9, -28, 15, -28, 25, -22, 29, -13, 27, -5, 23, -1, 25, 20, 21, 24, -21, 24, -25, 20, -23, -3, -27, -8]);
+    path(ctx, char ? "#edb36c" : "#fcdaa0", [-24, -16, -17, -23, -8, -25, 15, -25, 24, -19, 26, -11, 22, -5, 20, -2, 22, 17, 18, 21, -18, 21, -22, 17, -20, -5, -24, -10]);
+    line(ctx, "#f7ce90", -17, 22, 17, 22, 2);
+    for (let i = 0; i < 15; i++) {
+      const x = i * 17 % 39 - 20;
+      const y = i * 11 % 39 - 20;
+      box(ctx, i % 3 === 0 ? "#fff1b1" : char ? "#cc8d5d" : "#e8b97f", x, y, 2 + i % 3, 2);
+    }
+    const count = Math.min(3, details.units || 0);
+    if (details.fruit === "strawberry") {
+      for (const [x, y] of [[-11,-10], [11,-3], [-3,10]].slice(0, count)) berry(ctx, x, y, .7);
+    }
+    if (details.fruit === "apple" && details.units) {
+      for (const [x, y] of [[-11,-13], [4,-4], [-1,7]]) slicedApple(ctx, x, y, .88, true);
+    }
+    if (details.powder) {
+      for (let i = 0; i < details.powder * 5; i++) {
+        const x = i * 13 % 38 - 19;
+        const y = i * 17 % 30 - 15;
+        box(ctx, "#fff0ca", x, y, 2, 1);
+      }
+    }
+  }
+
+  function leafTin(ctx, grounds = false) {
+    vesselShadow(ctx, 55, 24);
+    bevel(ctx, dark, -23, -26, 48, 53, 5);
+    bevel(ctx, grounds ? "#aa7158" : "#8b9480", -20, -24, 42, 47, 4);
+    box(ctx, grounds ? "#cf9b69" : "#bec098", -18, -22, 7, 40);
+    box(ctx, grounds ? "#89554b" : "#686d68", 14, -22, 5, 42);
+    bevel(ctx, "#dcbf9f", -17, -8, 35, 23, 3);
+    bevel(ctx, "#8e675e", -19, -28, 41, 11, 8);
+    ellipse(ctx, "#ac8470", 0, -25, 19, 5);
+    ellipse(ctx, grounds ? "#674333" : "#59624a", 1, -25, 16, 4);
+    if (grounds) {
+      for (const x of [-10, -5, 0, 7]) box(ctx, "#ab7654", x, -25 + (x % 2), 3, 1);
+      ellipse(ctx, "#7c4d45", -3, 3, 9, 6);
+      line(ctx, "#e8b883", -5, 0, 2, 6, 2);
+    } else {
+      path(ctx, "#788863", [-9, 6, -9, 1, -2, -4, 9, -4, 7, 2, 0, 8]);
+      line(ctx, "#ebe3ac", -7, 6, 5, -1, 1.5);
+    }
+  }
+
+  function beans(ctx) {
+    vesselShadow(ctx, 53, 24);
+    path(ctx, "#66444b", [-21,-25, 20,-25, 25,19, 17,26, -17,26, -25,19]);
+    path(ctx, "#c68c67", [-19,-23, 18,-23, 22,18, 16,22, -16,22, -22,18]);
+    path(ctx, "#dfac77", [-13,-22, 14,-22, 17,18, -15,19, -19,13]);
+    box(ctx, "#926050", -18, -23, 36, 5);
+    bevel(ctx, "#f3cd9d", -15, -8, 32, 22, 3);
+    ellipse(ctx, "#765046", 0, 2, 9, 7);
+    line(ctx, "#d79669", -4, -2, 3, 6, 2);
+    box(ctx, "#f6c995", -11, -17, 13, 2);
+  }
+
+  function honey(ctx) {
+    vesselShadow(ctx, 51, 23);
+    bevel(ctx, "#6b4150", -21, -18, 43, 44, 8);
+    bevel(ctx, "#d69756", -19, -16, 39, 38, 7);
+    bevel(ctx, "#f1bf71", -17, -13, 34, 30, 6);
+    box(ctx, "#fff0ad", -14, -10, 4, 19);
+    box(ctx, "#c78158", 12, -7, 4, 23);
+    bevel(ctx, "#fff0bd", -14, -1, 28, 15, 3);
+    path(ctx, "#d09b61", [-5, 8, -4, 3, 1, 1, 5, 5, 4, 9, 0, 10]);
+    bevel(ctx, ink, -17, -25, 34, 11, 4);
+    box(ctx, "#b78660", -16, -22, 32, 6);
+    line(ctx, "#f7ce8c", -12, -22, 10, -22, 2);
+  }
+
+  function milk(ctx, details) {
+    if (!details.tilt) vesselShadow(ctx, 51, 26);
+    path(ctx, dark, [-12,-30, 11,-30, 13,-14, 21,-3, 21,22, 15,28, -14,28, -20,22, -20,-3, -13,-14]);
+    path(ctx, "#f9dec1", [-10,-27, 9,-27, 11,-13, 18,-3, 18,20, 13,25, -12,25, -17,21, -17,-3, -11,-13]);
+    path(ctx, "#c39c9f", [7,-23, 9,-11, 17,-2, 17,19, 13,24, 2,24, 7,19, 7,-10, 4,-15]);
+    box(ctx, "#fff1d7", -13, -2, 4, 19);
+    path(ctx, "#877d93", [-17,1, 17,1, 17,15, -17,15]);
+    line(ctx, "#aaa3ad", -14, 4, 14, 4, 2);
+    path(ctx, "#f9e7bc", [-5,10, 0,5, 5,10, 2,13, -2,13]);
+    if (details.uncapped) {
+      ellipse(ctx, "#c4938c", 0, -28, 12, 4);
+      ellipse(ctx, "#783f4c", 0, -29, 8, 2.5);
+      box(ctx, "#f0c8a6", -8, -27, 16, 2);
+    } else {
+      bevel(ctx, "#a26364", -13, -32, 26, 9, 3);
+      box(ctx, "#e8aba0", -11, -30, 20, 3);
+    }
+  }
+
+  function spice(ctx, powder) {
+    vesselShadow(ctx, 61, 19);
+    if (powder) {
+      bevel(ctx, dark, -15, -22, 30, 47, 6);
+      bevel(ctx, "#ceb0a4", -13, -18, 26, 40, 5);
+      bevel(ctx, "#f0e0ba", -10, -15, 21, 35, 4);
+      box(ctx, "#fff1cb", -8, 4, 15, 12);
+      bevel(ctx, "#a06e7b", -17, -24, 34, 10, 5);
+      box(ctx, "#d8a89d", -12, -23, 22, 3);
+      for (const x of [-8,0,8]) box(ctx, "#6c4b61", x, -20, 3, 2);
+    } else {
+      for (const [dx, dy] of [[0,0], [-7,8], [2,-8]]) {
+        path(ctx, "#683d3e", [-29+dx,-10+dy, -23+dx,-14+dy, 26+dx,4+dy, 30+dx,10+dy, 23+dx,14+dy]);
+        line(ctx, "#ab6948", -24+dx,-10+dy, 23+dx,8+dy, 5);
+        line(ctx, "#df9666", -22+dx,-10+dy, 22+dx,7+dy, 2);
+        box(ctx, "#4d2b3a", 23+dx,8+dy, 3, 3);
+      }
+    }
+  }
+
+  function plateFruit(ctx, key, details) {
+    ellipse(ctx, "#6a4554", 1, 19, 33, 10);
+    ellipse(ctx, "#dca894", 0, 15, 32, 10);
+    ellipse(ctx, "#f3d4af", -2, 13, 30, 8);
+    ellipse(ctx, "#bb927f", 0, 14, 23, 5);
+    if (key === "strawberry") {
+      const fruit = [[-13, 3, .9], [12, 8, 1], [3, -7, .83]];
+      for (const [x, y, scale] of fruit.slice(0, details.remaining ?? fruit.length)) berry(ctx, x, y, scale);
+      return;
+    }
+    for (const [x, y] of [[-13,2],[3,-1],[6,9]]) slicedApple(ctx, x, y, .92, key === "caramelApple");
+  }
+
+  function platter(ctx) {
+    vesselShadow(ctx, 117, 32);
+    path(ctx, "#543542", [-57,-24, 57,-24, 64,-16, 61,23, 52,31, -52,31, -62,23, -65,-16]);
+    path(ctx, "#9f674f", [-55,-23, 56,-23, 60,-16, 57,22, 50,27, -50,27, -58,21, -61,-16]);
+    bevel(ctx, "#d39c71", -57, -20, 112, 42, 5);
+    bevel(ctx, "#a56d56", -50, -15, 98, 30, 4);
+    for (const [x, y] of [[-55,-10],[-55,13],[52,-10],[52,13]]) box(ctx, "#69434a", x, y, 4, 4);
+    line(ctx, "#dfaf84", -48, -17, 47, -17, 2);
+    line(ctx, "#f2bd84", -52, 21, 49, 21, 2);
+    ellipse(ctx, "#8c626a", 0, 2, 39, 16);
+    ellipse(ctx, "#e2b797", -1, 0, 37, 16);
+    ellipse(ctx, "#ffe4bd", -2, -2, 33, 13);
+    ellipse(ctx, "#d6ab92", 0, -1, 26, 9);
+    ellipse(ctx, "#eed1a9", 0, -2, 23, 7);
+  }
+
+  function spoon(ctx) {
+    line(ctx, "#715163", -23, 15, 18, -9, 7);
+    line(ctx, "#deb5a5", -22, 14, 17, -10, 4);
+    ellipse(ctx, "#8f6979", 16, -11, 12, 7);
+    ellipse(ctx, "#f4ccb0", 15, -12, 10, 6);
+    ellipse(ctx, "#cba193", 17, -11, 7, 4);
+    line(ctx, cream, 9, -15, 16, -17, 2);
+  }
+
+  function drawSprite(ctx, name, x, y, scale, details) {
+    if (!name) return;
+    ctx.save();
+    ctx.translate(Math.round(x), Math.round(y));
+    ctx.scale(scale, scale);
+    if (details.tilt) ctx.rotate(details.tilt);
+    switch (name) {
+      case "teaLeaves": leafTin(ctx); break;
+      case "grounds": leafTin(ctx, true); break;
+      case "coffeeBeans": beans(ctx); break;
+      case "honey": honey(ctx); break;
+      case "milk": milk(ctx, details); break;
+      case "powder": spice(ctx, true); break;
+      case "cinnamon": spice(ctx, false); break;
+      case "strawberry":
+      case "apple":
+      case "caramelApple": plateFruit(ctx, name, details); break;
+      case "bread":
+      case "toast": toast(ctx, details); break;
+      case "kettle": kettle(ctx, details); break;
+      case "cup": mug(ctx, details); break;
+      case "dripper": dripper(ctx, details); break;
+      case "grinder": grinder(ctx, details); break;
+      case "toaster": toaster(ctx, details); break;
+      case "pan": cookingPot(ctx, details, true); break;
+      case "pot": cookingPot(ctx, details); break;
+      case "tray": platter(ctx); break;
+      case "spoon": spoon(ctx); break;
+    }
+    ctx.restore();
+  }
+
+  function steam(ctx, x, y, time, intensity, reduced) {
+    if (!intensity) return;
+    for (let band = 0; band < 3; band++) {
+      const phase = reduced ? .35 + .13 * band : (time * .55 + .31 * band) % 1;
+      const offset = band * 11 - 11;
+      const drift = reduced ? 0 : Math.sin(phase * 5 + band) * 7;
+      ctx.globalAlpha = intensity * (1 - phase) * .65;
+      for (let i = 0; i < 4; i++) {
+        box(ctx, "#fce3c2", x + offset + drift + (i % 2) * 3, y - phase * 61 - i * 4, 4 - (i % 2), 4);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function glint(ctx, x, y, time, reduced) {
+    ctx.globalAlpha = reduced ? .85 : .62 + Math.sin(time * 3.6) * .22;
+    star(ctx, x, y, 6);
+    star(ctx, x + 21, y + 10, 3, gold);
+    star(ctx, x - 14, y + 19, 2, gold);
+    ctx.globalAlpha = 1;
+  }
+
+  function recipeDetails(frame, step) {
+    const heat = step.kind === "heat";
+    const pour = step.kind === "pour";
+    const value = Math.max(0, Math.min(1, Number(frame.progress) || 0));
+    const recipe = frame.recipeId || "";
+    const darkDrink = step.target === "dripper" || recipe === "coffee";
+    const finished = step.target === "tray";
+    const apple = ["pan", "pot"].includes(step.target);
+    const color = darkDrink ? "#865342" : recipe === "milkTea" ? "#dca175" : "#a7664b";
+    return {
+      fill: heat || pour ? value : finished || step.target === "toast" || step.target === "cup" ? 1 : 0,
+      units: step.item === "powder" ? 3 : frame.units,
+      filled: heat || step.kind === "tap",
+      liquid: color,
+      flow: pour && frame.holding,
+      milk: step.item === "milk" || recipe === "milkTea",
+      honey: step.item === "honey" ? frame.units : finished && recipe === "honeyTea" ? 1 : 0,
+      apple: apple && (heat || step.kind === "tap" || step.item === "cinnamon"),
+      cinnamon: recipe === "spiceApple" || step.item === "cinnamon",
+      fruit: step.item === "strawberry" || step.item === "powder" ? "strawberry" : step.item === "caramelApple" ? "apple" : null,
+      powder: step.item === "powder" ? frame.units : 0,
+      open: step.kind === "drop" && step.target === "kettle",
+    };
+  }
+
+  function draw(ctx, frame = {}) {
+    preload();
+    const height = Math.max(HEIGHT, ctx.canvas.height);
+    const offset = (height - HEIGHT) / 2;
+    bakeBackdrop(height);
+    const step = frame.step || {};
+    const details = recipeDetails(frame, step);
+    const time = Number(frame.time) || 0;
+    const motion = Boolean(frame.reduced);
+    const [sx, sy] = positions.source;
+    const [tx, ty] = positions.target;
+    const item = step.item;
+    const target = step.target;
+    const drop = step.kind === "drop";
+    const pour = step.kind === "pour";
+    const heat = step.kind === "heat";
+    const tapping = step.kind === "tap";
+    const dragging = frame.drag;
+    ctx.save();
+    ctx.scale(ctx.canvas.width / WIDTH, ctx.canvas.height / height);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(base, 0, 0);
+    const layer = spriteContext;
+    layer.clearRect(0, 0, sprites.width, sprites.height);
+    layer.save();
+    layer.scale(.5, .5);
+    workBoard(layer);
+    if (item && item !== target && (drop || tapping)) sourceLinen(layer, Boolean(dragging));
+    const aim = drop && (frame.targeted || frame.selected);
+    if (aim) {
+      ellipse(layer, "#faca867b", tx, ty + 28, 62, 20);
+      for (const [x, y] of [[tx-55,ty+28],[tx+55,ty+28],[tx-40,ty+39],[tx+39,ty+39]]) {
+        box(layer, "#ffe8a8", x, y, 5, 2);
+      }
+    }
+    if (heat) {
+      bevel(layer, "#503140", tx - 59, ty + 18, 119, 36, 7);
+      bevel(layer, "#9f6359", tx - 56, ty + 18, 112, 28, 6);
+      box(layer, "#d99a76", tx - 50, ty + 26, 94, 3);
+      box(layer, "#684353", tx - 14, ty + 35, 30, 6);
+      box(layer, details.fill > .05 ? "#fdb473" : "#87605b", tx - 11, ty + 37, Math.max(4, details.fill * 22), 2);
+      if (details.fill > .06) {
+        ellipse(layer, "#f3a543bb", tx, ty + 15, 34, 8);
+        ellipse(layer, "#ffe59b", tx + 4, ty + 14, 21, 4);
+      }
+    }
+    drawSprite(layer, target, tx, ty, target === "tray" ? 1.15 : 1.38, details);
+    if (drop && item && item !== target) {
+      const sourceDetails = item === "toast" && target === "tray"
+        ? { fill: 1, units: 3, fruit: frame.recipeId === "appleToast" ? "apple" : "strawberry", powder: frame.variantId === "powder" ? 2 : 0 }
+        : { ...details, fill: target === "tray" ? 1 : 0, remaining: item === "strawberry" ? 3 - (frame.units || 0) : undefined };
+      const lift = frame.selected && !motion ? 4 : 0;
+      if (dragging) {
+        layer.globalAlpha = .35;
+        drawSprite(layer, item, sx, sy, .83, sourceDetails);
+        layer.globalAlpha = 1;
+        drawSprite(layer, item, dragging.x, dragging.y - 3, 1.08, sourceDetails);
+      } else {
+        drawSprite(layer, item, sx, sy - lift, 1, sourceDetails);
+      }
+    } else if (pour && item && item !== target) {
+      const [pourX, pourY] = [tx + (item === "milk" ? 36 : 59), ty - 83];
+      const tilt = frame.holding ? (item === "milk" ? -1.14 : -.39) : -.07;
+      const scale = .86;
+      drawSprite(layer, item, pourX, pourY, scale, { ...details, tilt, fill: 1, uncapped: item === "milk" });
+      if (frame.holding) {
+        const color = item === "milk" ? "#fff0d0" : item === "pot" ? "#c48463" : "#e4a26b";
+        const [tipX, tipY] = item === "milk" ? [-2, -29] : item === "kettle" ? [-52, -31] : [-42, -26];
+        const startX = pourX + scale * (Math.cos(tilt) * tipX - Math.sin(tilt) * tipY);
+        const startY = pourY + scale * (Math.sin(tilt) * tipX + Math.cos(tilt) * tipY);
+        pourStream(layer, color, startX, startY, tx + 5, ty - (target === "dripper" ? 41 : 27));
+      }
+    } else if (tapping && item && item !== target) {
+      drawSprite(layer, item, sx, sy, 1, details);
+      if (item === "honey" || item === "cinnamon") drawSprite(layer, "spoon", sx + 44, sy + 10, .75, details);
+    }
+    if (heat || pour || target === "cup" && tapping) {
+      const intensity = Math.max(heat ? details.fill : .36, .12);
+      steam(layer, tx + 1, target === "dripper" ? ty - 41 : ty - 32, time, intensity, motion);
+    }
+    if (aim || frame.status === "success" || frame.status?.tone === "success") glint(layer, tx + 51, ty - 47, time, motion);
+    if (!motion) {
+      for (let i = 0; i < 6; i++) {
+        const phase = (time * .15 + i * .173) % 1;
+        const x = 44 + i * 62 % 305 + Math.sin(time + i) * 6;
+        const y = 156 + (1 - phase) * 231;
+        layer.globalAlpha = Math.sin(phase * Math.PI) * .48;
+        box(layer, "#ffd8a3", x, y, 2, 2);
+      }
+      layer.globalAlpha = 1;
+    }
+    layer.restore();
+    ctx.drawImage(sprites, 0, offset, WIDTH, HEIGHT);
+    ctx.restore();
+  }
+
+  window.WorkbenchArt = Object.freeze({ positions, preload, draw });
+})();

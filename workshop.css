@@ -1,0 +1,299 @@
+.workshop {
+  --workshop-paper: #fff0d3;
+  --workshop-honey: #ffd18c;
+  --workshop-edge: #b98161;
+  position: absolute;
+  z-index: 40;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto auto minmax(10rem, 1fr) auto;
+  gap: 0.63rem;
+  padding: calc(0.72rem + var(--safe-top, 0px)) 0.84rem calc(0.64rem + var(--safe-bottom, 0px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  background:
+    radial-gradient(ellipse at 50% 10%, #623a3d48, transparent 55%),
+    linear-gradient(176deg, #382434, #24182b 54%, #1a1323);
+  color: var(--workshop-paper);
+}
+
+.workshop-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.workshop-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  outline: none;
+  font-size: clamp(1.25rem, 5.6vw, 1.9rem);
+  line-height: 1.14;
+  letter-spacing: 0.045em;
+  text-shadow: 1px 2px #241927;
+}
+
+.workshop-leave, .workshop-manual {
+  min-height: 44px;
+  padding: 0.35rem 0.68rem;
+  border: 1px solid #bf8b7180;
+  border-radius: 0.21rem;
+  background: #3b2838;
+  color: #f0d1bd;
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+
+.workshop-leave {
+  flex: none;
+}
+
+.workshop-steps {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.workshop-step-bars {
+  display: flex;
+  flex: 1 1 0;
+  gap: 0.25rem;
+}
+
+.workshop-step-bar {
+  flex: 1 1 0;
+  height: 0.24rem;
+  border-radius: 1px;
+  background: #644851;
+}
+
+.workshop-step-bar.is-done {
+  background: #c28d6a;
+}
+
+.workshop-step-bar.is-current {
+  background: #ffda94;
+  box-shadow: 0 0 0.5rem #ffcc8580;
+}
+
+.workshop-step-count, .workshop-quantity {
+  font-variant-numeric: tabular-nums;
+  color: #f0cb9e;
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+
+.workshop-stage-frame {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--workshop-edge);
+  border-radius: 0.27rem;
+  background: #301f2c;
+  box-shadow: 0 3px 0 #170f1e, 0 5px 18px #120b1aab, inset 0 0 0 2px #43303d;
+}
+
+.workshop-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+@supports (width: 1cqh) {
+  .workshop-stage-frame {
+    container-type: size;
+  }
+
+  .workshop-stage {
+    width: min(100%, 81.25cqh);
+  }
+}
+
+.workshop-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+.workshop-hit {
+  position: absolute;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: clamp(4rem, 23%, 7rem);
+  height: clamp(4rem, 21%, 6.75rem);
+  padding: 0.27rem;
+  transform: translate(-50%, -50%);
+  border: 1px solid transparent;
+  border-radius: 0.28rem;
+  background: none;
+  color: #fff0d2;
+  font-size: 0.88rem;
+  line-height: 1.16;
+  font-weight: 740;
+  text-shadow: 0 1px 1px #16101a, 0 1px 4px #120b1740;
+  white-space: nowrap;
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+
+.workshop-ingredient[aria-pressed="true"], .workshop-target.is-ready {
+  border: 1px dashed #f3c781b3;
+  background: #ffca710e;
+}
+
+.workshop-target.is-aimed {
+  border: 2px solid #ffe7a0;
+  background: #ffe2a233;
+  box-shadow: 0 0 0.95rem #ffa5679c, inset 0 0 0.7rem #ffdf7d44;
+}
+
+.workshop-quantity {
+  position: absolute;
+  right: 0.6rem;
+  bottom: 0.55rem;
+  padding: 0.19rem 0.37rem;
+  border: 1px solid #c38c6590;
+  border-radius: 2px;
+  background: #211526dc;
+  pointer-events: none;
+}
+
+.workshop-footer {
+  min-width: 0;
+  padding: 0.2rem 0 0;
+}
+
+.workshop-step-title {
+  margin: 0;
+  color: var(--workshop-honey);
+  font-size: 1rem;
+  line-height: 1.24;
+}
+
+.workshop-cue {
+  margin: 0.25rem 0 0;
+  color: #f7dfcc;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.workshop-techniques {
+  margin-top: 0.46rem;
+}
+
+.workshop-gauge {
+  --reading: 0%;
+  position: relative;
+  height: 0.58rem;
+  margin: 0.22rem 0.25rem 0.48rem;
+  border: 1px solid #9f785f;
+  border-radius: 2px;
+  background: repeating-linear-gradient(90deg, #4b3245 0, #4b3245 calc(10% - 1px), #93715a calc(10% - 1px), #93715a 10%);
+}
+
+.workshop-gauge-zone {
+  position: absolute;
+  inset: -1px auto -1px var(--ideal-start, 45%);
+  width: var(--ideal-width, 25%);
+  border: 1px solid #d6ab6b;
+  background: repeating-linear-gradient(135deg, #aa8a56, #aa8a56 4px, #c49d59 4px, #c49d59 8px);
+}
+
+.workshop-gauge-needle {
+  position: absolute;
+  z-index: 1;
+  left: var(--reading);
+  top: -0.18rem;
+  bottom: -0.18rem;
+  width: 0.24rem;
+  transform: translateX(-50%);
+  border: 1px solid #9b6652;
+  border-radius: 1px;
+  background: #fff2d0;
+  box-shadow: 0 0 0.25rem #1b1122a0;
+}
+
+.workshop-gauge.is-in-zone .workshop-gauge-needle {
+  border-color: #b28b56;
+  background: #fff68b;
+  box-shadow: 0 0 0.45rem #fff0a3b0;
+}
+
+.workshop-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  gap: 0.42rem;
+}
+
+.workshop-action {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.38rem 0.6rem;
+  border: 1px solid #ffcd92;
+  border-radius: 0.25rem;
+  background: linear-gradient(#ffd198, #dda07e);
+  box-shadow: inset 0 1px 0 #ffdca7, 0 2px 0 #381f30;
+  color: #2e1d29;
+  font-size: 0.95rem;
+  font-weight: 770;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.workshop-action:active, .workshop-action.is-held {
+  background: #f6b984;
+  box-shadow: inset 0 1px 4px #83505c77;
+}
+
+.workshop-manual[aria-pressed="true"] {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  min-height: 44px;
+}
+
+.workshop-slider {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  accent-color: #efb782;
+}
+
+.workshop-status {
+  min-height: 1.14rem;
+  margin: 0.32rem 0 0;
+  color: #ffdda6;
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.workshop-status[data-kind="retry"] {
+  color: #ffc6b1;
+}
+
+@media (max-height: 39rem) {
+  .workshop {
+    gap: 0.42rem;
+    padding-right: 0.62rem;
+    padding-left: 0.62rem;
+  }
+
+  .workshop-cue {
+    font-size: 0.83rem;
+  }
+
+  .workshop-status {
+    margin-top: 0.17rem;
+  }
+}

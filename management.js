@@ -119,7 +119,7 @@
       day: 1, phase: "ready", weather: "clear", coins: 14,
       stock: { teaLeaf: 5, honey: 4, bread: 3, berry: 3, apple: 0, milk: 0, cinnamon: 0, beans: 2 },
       recipes: starterMenu.slice(), decor: { plants: false, lantern: false, seat: false },
-      orders: [], tray: null, recommendation: null, visits: {}, daily: newDay(), history: [], totalServed: 0,
+      orders: [], tray: null, craft: null, recommendation: null, visits: {}, daily: newDay(), history: [], totalServed: 0,
       lastAidDay: 0, pettedDay: 0,
     };
   }
@@ -198,7 +198,8 @@
       api.panel({
         title: "翻牌打烊",
         text: [count ? `还有 ${count} 位街坊坐着。想接着出餐，或者让他们改天再来，都可以。` : "桌上的杯盘都收好了。街坊们放慢脚步，陆续出了门。",
-          shop.tray ? "托盘上的那份留给小诺当点心。" : ""].filter(Boolean).join("\n"),
+          shop.tray ? "托盘上的那份留给小诺当点心。" : "",
+          shop.craft ? "制作台的进度已经记下，明天还能接着做。" : ""].filter(Boolean).join("\n"),
         stats: cashStats(shop),
         items: [{ label: "继续营业", run: api.closePanel }, { label: "打烊看账本", run: () => closeDay(api) }],
       });
@@ -360,9 +361,25 @@
       });
       return;
     }
+    if (shop.craft && shop.phase !== "summary") {
+      const draft = shop.craft;
+      api.panel({
+        title: "制作台",
+        text: `${dishName(draft.recipe, draft.variant)}还在制作台上。可以接着做，也可以收起食材，重新选一份。`,
+        items: [
+          { label: "收起食材，重选餐点", run: () => {
+            shop.craft = null;
+            save(api);
+            openKitchen(api);
+          } },
+          { label: "继续制作", run: () => prepare(api, draft.recipe, draft.variant) },
+        ],
+      });
+      return;
+    }
     api.panel({
       title: "制作台",
-      text: shop.phase === "summary" ? "炉子已经关了。翻到下一天就能继续做。" : "先挑一道想做的餐点，再选客人要的做法。每次托盘可放一份。",
+      text: shop.phase === "summary" ? "炉子已经关了。翻到下一天就能继续做。" : "选一道餐点，再到台面上一步步备料、制作和装盘。",
       stats: cashStats(shop),
       items: shop.recipes.map(id => ({
         label: recipes[id].name,
@@ -384,7 +401,7 @@
     }));
     api.panel({
       title: recipe.name,
-      text: "每种食材都列出了库存和这一份的用量。",
+      text: "先核对订单的口味。备齐食材后，就能到台面上动手做。",
       items: choices.every(choice => choice.disabled)
         ? [...choices, { label: "查看补货篮", run: () => openStock(api) }]
         : [{ label: "返回制作台", run: () => openKitchen(api) }, ...choices],
@@ -394,13 +411,47 @@
   function prepare(api, recipeId, variantId) {
     const shop = api.flags.shop;
     const variant = recipeVariant(recipeId, variantId);
-    if (!variant || !shop.recipes.includes(recipeId) || !canMake(shop, variant.needs) || shop.tray || shop.phase === "summary") return;
-    for (const [id, count] of Object.entries(variant.needs)) shop.stock[id] -= count;
-    shop.tray = { recipe: recipeId, variant: variantId };
-    api.closePanel();
-    save(api);
-    api.sound("brew");
-    api.feedback(`${dishName(recipeId, variantId)}做好了。把托盘拖给客人，或点托盘再点客人。`);
+    if (!variant || !shop.recipes.includes(recipeId) || shop.tray || shop.phase === "summary") return;
+    if (!canMake(shop, variant.needs)) {
+      openStock(api);
+      return;
+    }
+    if (shop.craft && (shop.craft.recipe !== recipeId || shop.craft.variant !== variantId)) {
+      openKitchen(api);
+      return;
+    }
+    if (!shop.craft) {
+      shop.craft = { recipe: recipeId, variant: variantId, state: { index: 0, units: 0 } };
+      save(api);
+    }
+    const draft = shop.craft;
+    const title = dishName(recipeId, variantId);
+    api.workbench({
+      recipeId, variantId, title, state: draft.state,
+      onProgress(state) {
+        if (shop.craft !== draft) return;
+        draft.state = state;
+        api.save({ silent: true });
+      },
+      onComplete() {
+        if (shop.craft !== draft || shop.tray || shop.phase === "summary") return;
+        if (!canMake(shop, variant.needs)) {
+          draft.state = { index: 0, units: 0 };
+          save(api);
+          openStock(api);
+          return;
+        }
+        for (const [id, count] of Object.entries(variant.needs)) shop.stock[id] -= count;
+        shop.tray = { recipe: recipeId, variant: variantId };
+        shop.craft = null;
+        save(api);
+        api.sound("brew");
+        api.feedback(`${title}做好了。现在可以把托盘递给客人。`);
+      },
+      onLeave() {
+        api.feedback("台面上的进度已记下。点制作台即可接着做。");
+      },
+    });
   }
 
   function matchTray(shop, order) {
@@ -430,7 +481,7 @@
   }
 
   function openRecipeOrKitchen(api, recipeId) {
-    if (api.flags.shop.tray) openKitchen(api);
+    if (api.flags.shop.tray || api.flags.shop.craft) openKitchen(api);
     else openRecipe(api, recipeId);
   }
 
@@ -546,7 +597,8 @@
       text: dayStat(shop),
       stats: cashStats(shop),
       items: [
-        { label: "制作台", description: shop.tray ? `待送 · ${dishName(shop.tray.recipe, shop.tray.variant)}` : "查看菜单和库存", run: () => openKitchen(api) },
+        { label: "制作台", description: shop.tray ? `待送 · ${dishName(shop.tray.recipe, shop.tray.variant)}`
+          : shop.craft ? `制作中 · ${dishName(shop.craft.recipe, shop.craft.variant)}` : "查看菜单和库存", run: () => openKitchen(api) },
         ...(shop.phase === "ready" ? [{ label: "今日推荐", description: shop.recommendation ? recipes[shop.recommendation].name : "在小黑板上写下今天推荐的餐点", run: () => openRecommendation(api) }] : []),
         { label: "早市补货", run: () => openStock(api) },
         { label: "学习新配方", run: () => openRecipes(api) },
@@ -577,7 +629,8 @@
         draggable: true, showLabel: true, glow: true, recipe, variant: `${recipe}-${variant}`, w: 58,
       }));
     } else {
-      props.push(makeProp("shopTray", "托盘", "servingTray", 307, 423, { remote: true, w: 56 }));
+      props.push(makeProp("shopTray", shop.craft ? "备餐中的托盘" : "托盘", "servingTray", 307, 423,
+        { remote: true, w: 56, glow: Boolean(shop.craft) }));
     }
     if (shop.phase === "open") {
       for (const [index, order] of shop.orders.entries()) {
@@ -599,12 +652,13 @@
     enter(api) {
       if (api.flags.shop) return;
       api.flags.shop = newShop();
-      api.note("shop-guide", "小诺的店务备忘", "看天气、翻营业牌、听客人点单。制作台会扣掉用过的食材，餐点做好后放在托盘上。把它拖给客人，或点托盘再点客人，都能出餐。早市可以补食材，靠小钱慢慢学配方、布置店。营业和打烊都由你决定。");
+      api.note("shop-guide", "小诺的店务备忘", "看天气、翻营业牌、听客人点单。在制作台备料、控制火候，再把餐点装上托盘。食材在餐点完成时扣除。把托盘拖给客人，或点托盘再点客人，都能出餐。早市可以补食材，靠小钱慢慢学配方、布置店。营业和打烊都由你决定。");
       save(api);
     },
     objective(flags) {
       const shop = shopState(flags);
       if (shop.phase === "summary") return "看看今天的收支，想开门时就翻到下一天。";
+      if (shop.craft) return `回制作台，接着做${dishName(shop.craft.recipe, shop.craft.variant)}。`;
       if (shop.phase === "ready") return "在店里随意走走。整理好食材，就翻牌开门。";
       if (waiting(shop) === -1) return "街坊都收到了餐点。可以留在店里走走，或翻牌打烊。";
       return shop.tray ? "把托盘递给点了这份的街坊。" : "听听街坊点了什么，再到制作台出餐。";
@@ -615,6 +669,9 @@
     },
     hint(flags) {
       const shop = shopState(flags);
+      if (shop.craft && shop.phase !== "summary") {
+        return { ids: ["shopKitchen"], text: "制作台保留了备餐进度。点制作台，选「继续制作」。" };
+      }
       if (needsAid(shop)) return { ids: ["shopSupply"], text: "今天红茶叶见底了。点补货篮，收下早市捎来的两份茶叶。" };
       if (shop.phase !== "open") {
         return { ids: ["shopSign"], text: shop.phase === "summary" ? "点营业小结，开始下一天后就能再开店。" : "点左侧的「开门」，翻过营业牌，街坊就会进来。" };

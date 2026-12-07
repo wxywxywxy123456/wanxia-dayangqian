@@ -152,12 +152,39 @@
     get flags() { return frame.flags; },
     get position() { return { x: frame.player.x, y: frame.player.y }; },
     say, panel, closePanel, save, feedback, refresh, go, finish, sound, ride: rideTram,
-    playCafeOpening, readPaper,
+    playCafeOpening, readPaper, workbench,
     move(x, y, done) { beginMove(x, y, done, true); },
     note(id, title, text) {
       if (!journal.some(entry => entry.id === id)) journal.push({ id, title, text });
     }
   };
+
+  function workbench({ recipeId, variantId, title, state, onProgress, onComplete, onLeave }) {
+    const steps = window.CRAFT_RECIPES?.plan(recipeId, variantId);
+    const station = window.WORKSHOP;
+    if (!steps?.length || !station) {
+      closePanel();
+      feedback("制作台暂时打不开。可以刷新后从当前进度继续。");
+      return;
+    }
+    const returnFocus = dialogReturnFocus;
+    closePanel(false);
+    motion = null;
+    frame.player.moving = false;
+    showFieldNote();
+    station.open({ recipeId, variantId, title, steps, state, onProgress, sound,
+      onComplete() {
+        onComplete();
+        refresh();
+        if (overlay.hidden && returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
+      },
+      onLeave() {
+        onLeave?.();
+        refresh();
+        if (overlay.hidden && returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
+      },
+    });
+  }
 
   function noteOptions() {
     return journal.map(({ id, title, text }) => ({
@@ -400,6 +427,7 @@
 
   function showIntro() {
     started = false;
+    window.WORKSHOP?.close();
     cancelSignHold();
     frame.cafeOpening = null;
     closePanel(false);
@@ -430,6 +458,7 @@
 
   function go(id, shouldSave = false, spawn) {
     if (!scenes[id]) throw new Error("Unknown scene: " + id);
+    window.WORKSHOP?.close();
     closePanel(false);
     cancelSignHold();
     frame.cafeOpening = null;
@@ -940,6 +969,10 @@
     const delta = Math.min(.05, (timestamp - prevTime) / 1000);
     prevTime = timestamp;
     frame.time = reduceMotion.matches ? 0 : timestamp / 1000;
+    if (window.WORKSHOP?.active) {
+      requestAnimationFrame(tick);
+      return;
+    }
     if (frame.effect && timestamp >= effectUntil) frame.effect = null;
     if (started && scene) {
       if (frame.cafeOpening) updateCafeOpening(timestamp);
