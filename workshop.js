@@ -148,7 +148,7 @@
     const precise = step.kind === "heat" || step.kind === "pour";
     const dropping = step.kind === "drop";
     const count = limitFor(step);
-    const label = step.kind === "heat" ? "火候" : "杯内刻度";
+    const label = step.kind === "heat" ? "火候" : step.target === "planter" ? "浇水量" : "杯内刻度";
 
     ui.root.dataset.index = String(index);
     ui.root.dataset.kind = step.kind;
@@ -247,7 +247,8 @@
     }
     const short = run.value < low;
     const remark = step.kind === "heat" ? (short ? "火候还差一点，再试一回。" : "火候过了，等它缓一缓再试。") :
-      (short ? "还差一点，倒到亮色刻度再松手。" : "超过刻度了，再试一次。");
+      step.target === "planter" ? (short ? "土还没湿透。浇到亮色刻度再松手。" : "水漫到了盆沿。等它渗下去，再试一回。") :
+        (short ? "还差一点，倒到亮色刻度再松手。" : "超过刻度了，再试一次。");
     announce(run, remark, "retry");
     renderStep(run);
   }
@@ -444,7 +445,7 @@
       run.observer.observe(ui.stage);
     } else window.addEventListener("resize", run.resize);
     ui.heading.focus({ preventScroll: true });
-    run.animation = requestAnimationFrame((next) => paint(run, next));
+    paint(run, performance.now());
   }
 
   window.WORKSHOP = { open, close, get active() { return Boolean(workshop); } };

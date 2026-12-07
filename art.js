@@ -996,6 +996,77 @@
     }
   }
 
+  const commissionColors = {
+    window: "#b77a58", umbrella: "#7a8fa1", paperstar: "#bd8995", letters: "#8d9b75",
+  };
+
+  function commissionMark(ctx, x, y, key, color) {
+    if (key === "umbrella") {
+      rect(ctx, color, x - 2, y - 3, 5, 1);
+      rect(ctx, color, x - 3, y - 2, 7, 2);
+      rect(ctx, color, x, y, 1, 4);
+      rect(ctx, color, x, y + 3, 3, 1);
+    } else if (key === "paperstar") {
+      sparkle(ctx, x, y, 3, color);
+    } else if (key === "letters") {
+      rect(ctx, color, x - 3, y - 3, 7, 6);
+      rect(ctx, "#8d9b75", x - 2, y - 2, 5, 4);
+      polygon(ctx, color, x - 2, y - 2, x, y, x + 3, y - 2, x, y + 1);
+    } else {
+      rect(ctx, color, x - 3, y - 1, 7, 4);
+      rect(ctx, color, x - 2, y - 2, 5, 1);
+      rect(ctx, "#b77a58", x - 1, y, 1, 2);
+      rect(ctx, "#b77a58", x + 2, y - 1, 1, 2);
+    }
+  }
+
+  function commissionLetter(ctx, x, y, signed) {
+    rect(ctx, "#4b3242", x - 20, y - 13, 41, 28);
+    rect(ctx, "#ca957c", x - 18, y - 11, 37, 24);
+    rect(ctx, "#ffe6ba", x - 16, y - 10, 33, 20);
+    polygon(ctx, "#ddac90", x - 16, y - 9, x, y + 2, x + 17, y - 9, x, y - 2);
+    rect(ctx, "#cfab89", x - 13, y + 6, 14, 1);
+    rect(ctx, signed ? "#a4a570" : "#ad6871", x + 2, y - 1, 8, 8);
+    rect(ctx, signed ? "#e6cd8c" : "#f0ae96", x + 3, y, 4, 2);
+    sparkle(ctx, x + 6, y + 3, 2, signed ? "#fbe8ab" : "#d58489");
+  }
+
+  function windowPlanter(ctx, x, y, pot, time) {
+    rect(ctx, "#512f3e", x - 21, y + 11, 43, 4);
+    polygon(ctx, "#58383f", x - 17, y - 5, x + 18, y - 5, x + 12, y + 12, x - 12, y + 12);
+    polygon(ctx, "#c67f61", x - 15, y - 4, x + 16, y - 4, x + 10, y + 10, x - 10, y + 10);
+    rect(ctx, "#ebaa78", x - 10, y, 3, 8);
+    rect(ctx, "#9e5c50", x - 10, y + 8, 21, 2);
+    rect(ctx, "#644047", x - 18, y - 9, 36, 6);
+    rect(ctx, "#dfaa7f", x - 16, y - 10, 32, 5);
+    rect(ctx, pot.watered ? "#654640" : "#9e6b50", x - 13, y - 10, 26, 3);
+    if (pot.watered) {
+      rect(ctx, "#b9c5ab", x - 9, y - 9, 3, 1);
+      rect(ctx, "#d0d1a3", x + 8, y - 9, 2, 1);
+    }
+    if (!pot.plant) return;
+    if (!pot.growth) {
+      rect(ctx, "#c19669", x - 2, y - 10, 4, 2);
+      return;
+    }
+    const sway = Math.round(Math.sin(time * 1.7 + x) * (time ? 1.15 : 0));
+    for (const [dx, height] of pot.mature ? [[-8,14],[0,22],[8,16]] : [[-2,10],[4,14]]) {
+      const top = y - 8 - height;
+      const tip = x + dx + sway;
+      const stem = x + Math.round(dx * .62);
+      polygon(ctx, "#425a46", stem - 1, y - 8, tip - 1, top, tip + 1, top, stem + 1, y - 8);
+      polygon(ctx, "#7d9b60", tip, top + 7, tip - 5, top + 2, tip - 8, top + 2, tip - 7, top + 6, tip - 2, top + 9);
+      polygon(ctx, "#8aa96e", tip, top + 11, tip + 4, top + 5, tip + 8, top + 4, tip + 7, top + 8, tip + 2, top + 12);
+      if (pot.mature && pot.plant === "chamomile") {
+        rect(ctx, "#fff0c2", tip - 4, top - 2, 9, 4);
+        rect(ctx, "#fff0c2", tip - 2, top - 4, 5, 8);
+        rect(ctx, "#efba63", tip - 1, top - 1, 3, 3);
+      } else {
+        rect(ctx, "#a8b778", tip - 2, top - 1, 4, 3);
+      }
+    }
+  }
+
   function cafeThreshold(ctx) {
     const { x, y } = cafeDoorGap;
     polygon(ctx, "#412a38", x - 25, y - 1, x - 21, y - 5, x + 1, y - 5, x + 5, y - 1);
@@ -1318,9 +1389,11 @@
   }
 
   function teaCup(ctx, x, y, time, variant, hot = true) {
+    const mint = /mint/i.test(variant || "");
+    const chamomile = /chamomile/i.test(variant || "");
     const tint = /coffee/i.test(variant || "") ? "#916357" : /milk/i.test(variant || "") ? "#d7a887"
-      : /柚|honey|yuzu/i.test(variant || "") ? "#f2ba71"
-      : /花|flower|mint/.test(variant || "") ? "#b4c8a0" : /apple|cinnamon/i.test(variant || "") ? "#bd7662" : "#ca957e";
+      : chamomile || /柚|honey|yuzu/i.test(variant || "") ? "#f2ba71"
+      : mint || /花|flower/.test(variant || "") ? "#b4c8a0" : /apple|cinnamon/i.test(variant || "") ? "#bd7662" : "#ca957e";
     rect(ctx, "rgba(58,31,49,.29)", x - 21, y + 12, 43, 3);
     polygon(ctx, "#83565e", x - 21, y + 5, x + 21, y + 5, x + 16, y + 13, x - 15, y + 13);
     rect(ctx, "#eac8a9", x - 18, y + 5, 37, 5);
@@ -1341,6 +1414,12 @@
     if (/apple/i.test(variant || "")) {
       polygon(ctx, "#9f675c", x + 4, y - 7, x + 12, y - 16, x + 15, y - 15, x + 7, y - 7);
       rect(ctx, "#e5a779", x + 11, y - 15, 4, 1);
+    }
+    if (mint) polygon(ctx, "#77945c", x - 2, y - 9, x + 3, y - 15, x + 8, y - 15, x + 6, y - 11, x + 1, y - 9);
+    if (chamomile) {
+      rect(ctx, "#fff0c4", x + 1, y - 12, 7, 2);
+      rect(ctx, "#fbe6bb", x + 3, y - 14, 3, 6);
+      rect(ctx, "#ce9657", x + 3, y - 12, 3, 2);
     }
     if (hot) steam(ctx, x, y - 15, time);
   }
@@ -1511,9 +1590,23 @@
       }
     }
     if (frame.id !== "cafeShop" || !shop?.decor) return;
+    rect(ctx, "#553743", 247, 382, 127, 8);
+    rect(ctx, "#b78367", 245, 381, 130, 4);
+    rect(ctx, "#d9aa80", 247, 381, 125, 1);
+    rect(ctx, "#694654", 257, 389, 6, 6);
+    rect(ctx, "#694654", 358, 389, 6, 6);
+    const seals = Object.keys(commissionColors);
+    if (seals.some(key => shop.seals?.[key])) {
+      rect(ctx, "#75505b", 171, 352, 67, 19);
+      rect(ctx, "#e6bc93", 173, 353, 63, 15);
+      for (const [index, key] of seals.entries()) {
+        const x = 181 + index * 15;
+        rect(ctx, shop.seals[key] ? commissionColors[key] : "#d1a98c", x - 5, 355, 11, 11);
+        if (shop.seals[key]) commissionMark(ctx, x, 360, key, "#fff0bf");
+      }
+    }
     if (shop.decor.plants) {
-      flowerVase(ctx, 280, 353, true);
-      flowerVase(ctx, 325, 351, true);
+      flowerVase(ctx, 249, 341, true);
     }
     if (shop.decor.lantern) {
       rect(ctx, "#765265", 235, 166, 2, 102);
@@ -1651,7 +1744,11 @@
     }
     switch (kind) {
       case "order": case "pattern": paper(ctx, x, y, kind); break;
-      case "window": case "windowMist": cafeWindow(ctx, x, y, prop, frame); break;
+      case "commissionLetter": commissionLetter(ctx, x, y, prop.sealed); break;
+      case "gardenPot": windowPlanter(ctx, x, y, prop, frame.time); break;
+      case "window": case "windowMist":
+        if (prop.id !== "shopWindow" || !atlasReady(morningAtlas)) cafeWindow(ctx, x, y, prop, frame);
+        break;
       case "teaTin": case "honeyJar": pantryJar(ctx, x, y, kind); break;
       case "teaCup": case "warmCup": teaCup(ctx, x, y, frame.time, prop.recipe || prop.variant); break;
       case "kettle":

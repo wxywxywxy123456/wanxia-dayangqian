@@ -8,6 +8,7 @@
     bread: "厚吐司", toast: "烤吐司", cup: "瓷杯", kettle: "水壶",
     dripper: "滤杯", grinder: "磨豆机", toaster: "烤面包机", pan: "小煎锅",
     pot: "小煮锅", spoon: "小木勺", tray: "出餐托盘",
+    mintSprig: "新摘的薄荷", chamomileBloom: "洋甘菊花",
   };
 
   function step(kind, title, instruction, item, target, details = {}) {
@@ -117,6 +118,26 @@
         }),
         step("pour", "倒出热苹果", "按住把热果汁倒进杯里。到金线时松手。", "pot", "cup", {
           actionLabel: "倒果汁", ideal: [.55, .77],
+        }),
+        plateDrink,
+      ],
+    },
+    mintTea: {
+      plain: [
+        ...teaBase,
+        step("drop", "放进窗台的薄荷", "把新摘的薄荷放进茶里。碰到水时，叶尖会轻轻浮起来。", "mintSprig", "cup"),
+        plateDrink,
+      ],
+    },
+    chamomileTea: {
+      plain: [
+        step("drop", "放入新采的花", "把收来的洋甘菊花移到水壶的滤篮里。", "chamomileBloom", "kettle"),
+        step("heat", "看花瓣在热水里舒展", "等壶底冒起细泡，指针到了金色区就关火。", "kettle", "kettle", {
+          actionLabel: "关火", ideal: [.43, .65],
+        }),
+        pourTea,
+        step("tap", "添一勺槐花蜜", "轻点蜂蜜勺，让一勺槐花蜜慢慢滑进花茶里。", "honey", "cup", {
+          count: 1, tallyLabel: "勺", actionLabel: "舀一勺蜂蜜",
         }),
         plateDrink,
       ],

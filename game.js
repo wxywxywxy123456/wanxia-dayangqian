@@ -159,8 +159,7 @@
     }
   };
 
-  function workbench({ recipeId, variantId, title, state, onProgress, onComplete, onLeave }) {
-    const steps = window.CRAFT_RECIPES?.plan(recipeId, variantId);
+  function workbench({ recipeId, variantId, title, state, steps = window.CRAFT_RECIPES?.plan(recipeId, variantId), onProgress, onComplete, onLeave }) {
     const station = window.WORKSHOP;
     if (!steps?.length || !station) {
       closePanel();

@@ -1,6 +1,9 @@
 (() => {
   "use strict";
 
+  const garden = window.CAFE_GARDEN;
+  const commissions = window.CAFE_COMMISSIONS;
+
   const ingredients = {
     teaLeaf: { name: "红茶叶", pack: 3, cost: 5 },
     honey: { name: "槐花蜜", pack: 2, cost: 6 },
@@ -10,6 +13,8 @@
     milk: { name: "鲜奶", pack: 2, cost: 6 },
     cinnamon: { name: "肉桂", pack: 3, cost: 5 },
     beans: { name: "咖啡豆", pack: 3, cost: 8 },
+    mint: { name: "鲜薄荷" },
+    chamomile: { name: "洋甘菊花" },
   };
 
   const recipes = {
@@ -46,6 +51,14 @@
     spiceApple: {
       name: "肉桂热苹果", art: "warmCup", price: 18, cost: 32, minServed: 8,
       variants: [{ id: "warm", label: "", needs: { apple: 1, cinnamon: 1 } }],
+    },
+    mintTea: {
+      name: "窗台薄荷茶", art: "warmCup", price: 14,
+      variants: [{ id: "plain", label: "", needs: { teaLeaf: 1, mint: 1 } }],
+    },
+    chamomileTea: {
+      name: "洋甘菊蜜茶", art: "warmCup", price: 17,
+      variants: [{ id: "plain", label: "", needs: { chamomile: 1, honey: 1 } }],
     },
   };
 
@@ -111,7 +124,8 @@
   const weatherOrder = Object.keys(weather);
   const guestPositions = [94, 174, 252, 330];
   const ground = 525;
-  const newDay = () => ({ sales: 0, tips: 0, expense: 0, served: 0 });
+  const newDay = () => ({ sales: 0, tips: 0, reward: 0, expense: 0, served: 0 });
+  const income = day => day.sales + day.tips + (day.reward || 0);
   const makeProp = (id, label, kind, x, y, options = {}) => ({ id, label, kind, x, y, ...options });
 
   function newShop() {
@@ -170,8 +184,15 @@
 
   function makeOrders(shop) {
     const schedule = schedules[shop.weather].slice();
-    if (shop.decor.seat) schedule.push(schedule.includes("courier") ? "baker" : "courier");
+    const invitation = commissions.active(shop);
+    if (invitation) schedule.splice(1, invitation.orders.length, ...invitation.orders.map(order => order.guest));
+    if (shop.decor.seat) {
+      const available = ["courier", "baker", "driver", "grandma", "child"].find(id => !schedule.includes(id));
+      schedule.push(available);
+    }
     return schedule.map((guestId, index) => {
+      const reserved = invitation?.orders[index - 1];
+      if (reserved) return { ...reserved, commission: invitation.id, served: false };
       const guest = guests[guestId];
       const favorite = guest.favorite.find(id => shop.recipes.includes(id));
       const recommended = index === 0 && canRecommend(shop, shop.recommendation);
@@ -282,7 +303,7 @@
       text: shop.daily.served ? "小诺擦完桌子，把今天的单据夹进账本。玉桂狗在脚边打了个哈欠。" : "今天就先歇一歇。玉桂狗钻到靠窗的小毯子上，等明天再陪你开门。",
       stats: [
         { label: "客人", value: `${shop.daily.served} 位` },
-        { label: "收入", value: `${shop.daily.sales + shop.daily.tips} 枚` },
+        { label: "收入", value: `${income(shop.daily)} 枚` },
         { label: "支出", value: `${shop.daily.expense} 枚` },
       ],
       items: [{ label: "先在店里坐会儿", run: api.closePanel }, { label: "开始下一天", run: () => nextDay(api) }],
@@ -292,15 +313,17 @@
   function nextDay(api) {
     const shop = api.flags.shop;
     if (shop.phase !== "summary") return;
+    const ripe = garden.dailyGrowth(shop);
     shop.day++;
     shop.weather = weatherOrder[(shop.day - 1) % weatherOrder.length];
     shop.phase = "ready";
     shop.orders = [];
     shop.recommendation = null;
+    shop.commission = null;
     shop.daily = newDay();
     api.closePanel();
     save(api);
-    api.feedback(`${dayStat(shop)}。备好今天喜欢做的点心，就翻牌开门。`);
+    api.feedback(`${dayStat(shop)}。` + (ripe ? `窗台有 ${ripe} 盆香草可以采了。` : "备好今天喜欢做的点心，就翻牌开门。"));
   }
 
   function needsAid(shop) {
@@ -310,7 +333,7 @@
 
   function openStock(api) {
     const shop = api.flags.shop;
-    const items = Object.entries(ingredients).map(([id, item]) => ({
+    const items = Object.entries(ingredients).filter(([, item]) => item.pack).map(([id, item]) => ({
       label: `${item.name} ×${shop.stock[id]}`,
       description: `向早市补 ${item.pack} 份 · ${item.cost} 枚`,
       disabled: shop.coins < item.cost || shop.phase === "summary",
@@ -338,7 +361,8 @@
     });
     api.panel({
       title: "早市补货",
-      text: shop.phase === "summary" ? "摊位已经收了。翻到下一天就能再补货。" : "点一下想补的食材。每包都会直接送到柜台。",
+      text: [shop.phase === "summary" ? "摊位已经收了。翻到下一天就能再补货。" : "点一下想补的食材。每包都会直接送到柜台。",
+        `窗台收成 · 鲜薄荷 ${shop.stock.mint} 份，洋甘菊花 ${shop.stock.chamomile} 份。`].join("\n"),
       stats: cashStats(shop), items,
     });
   }
@@ -470,7 +494,8 @@
     }
     const returning = shop.visits[order.guest] > 0;
     const request = order.recommended ? "我看了小黑板，来尝尝今天推荐的这份。\n" : "";
-    const message = (returning ? guest.return : guest.arrival) + "\n\n" + request + "今日想要 · " + dishName(order.recipe, order.variant);
+    const arrival = order.arrival || (returning ? guest.return : guest.arrival);
+    const message = arrival + "\n\n" + request + (order.commission ? "委托餐点 · " : "今日想要 · ") + dishName(order.recipe, order.variant);
     api.panel({
       title: guest.name,
       text: message,
@@ -517,10 +542,11 @@
       api.note(`shop-visit-${order.guest}`, `${guest.name}留的小记`, note);
       gift = `${guest.name}回赠了 ${amount} 份${ingredients[item].name}，还留下一张便签。`;
     }
+    const reward = commissions.settle(api, order);
     api.closePanel();
     save(api);
     api.sound("bell");
-    api.feedback(`${guest.name}收到餐点，收入 ${sale + tip} 枚。${gift || guest.served}`);
+    api.feedback(`${guest.name}收到餐点，收入 ${sale + tip} 枚。${reward || gift || guest.served}`);
     return true;
   }
 
@@ -576,18 +602,23 @@
   function openLedger(api) {
     const shop = api.flags.shop;
     const recent = shop.history.slice(-5).map(day => {
-      const balance = day.sales + day.tips - day.expense;
+      const balance = income(day) - day.expense;
       return `第 ${day.day} 天 ${weather[day.weather].name} · ${day.served} 份 · 差额 ${balance >= 0 ? "+" : ""}${balance} 枚`;
     }).reverse();
     api.panel({
       title: "咖啡馆账本",
       text: [
-        shop.phase === "summary" ? "今天的账已经合上了。" : `今天营业收入 ${shop.daily.sales} 枚，小费 ${shop.daily.tips} 枚，补货和添置共花 ${shop.daily.expense} 枚。`,
+        shop.phase === "summary" ? "今天的账已经合上了。" : `今天营业收入 ${shop.daily.sales} 枚，小费 ${shop.daily.tips} 枚` +
+          (shop.daily.reward ? `，委托谢礼 ${shop.daily.reward} 枚` : "") + `，共支出 ${shop.daily.expense} 枚。`,
         ...(recent.length ? ["近几天", ...recent] : ["完成一天营业后，这里会留下收支记录。"]),
       ].join("\n"),
       stats: [{ label: "手头", value: `${shop.coins} 枚` }, { label: "累计出餐", value: `${shop.totalServed} 份` }],
       items: [{ label: "翻回店务", run: () => manage(api) }],
     });
+  }
+
+  function openCommission(api) {
+    commissions.open(api, order => guests[order.guest].name + " · " + dishName(order.recipe, order.variant));
   }
 
   function manage(api) {
@@ -600,6 +631,8 @@
         { label: "制作台", description: shop.tray ? `待送 · ${dishName(shop.tray.recipe, shop.tray.variant)}`
           : shop.craft ? `制作中 · ${dishName(shop.craft.recipe, shop.craft.variant)}` : "查看菜单和库存", run: () => openKitchen(api) },
         ...(shop.phase === "ready" ? [{ label: "今日推荐", description: shop.recommendation ? recipes[shop.recommendation].name : "在小黑板上写下今天推荐的餐点", run: () => openRecommendation(api) }] : []),
+        { label: "窗台花盆", description: [0, 1].map(slot => garden.describe(shop, slot)).join(" / "), run: () => garden.open(api) },
+        { label: "街坊委托", description: commissions.describe(shop), run: () => openCommission(api) },
         { label: "早市补货", run: () => openStock(api) },
         { label: "学习新配方", run: () => openRecipes(api) },
         { label: "布置咖啡馆", run: () => openDecorations(api) },
@@ -613,7 +646,9 @@
     return [
       makeProp("shopSign", shop.phase === "open" ? "营业牌" : shop.phase === "summary" ? "营业小结" : "开门", "sign", 48, 322, { showLabel: true, remote: true, w: 58 }),
       makeProp("shopDecor", "布置", "pattern", 128, 327, { showLabel: true, remote: true }),
+      makeProp("shopCommission", "委托", "commissionLetter", 203, 324, { showLabel: true, remote: true, w: 48, sealed: Boolean(shop.commission?.completed) }),
       makeProp("shopWindow", "窗边", "window", 307, 315, { remote: true, w: 74, weather: shop.weather }),
+      ...garden.props(shop),
       makeProp("shopLedger", "账本", "order", 48, 423, { showLabel: true, remote: true }),
       makeProp("shopSupply", "补货", "basket", 128, 422, { showLabel: true, remote: true, glow: needsAid(shop) }),
       makeProp("shopKitchen", "制作台", "kettle", 212, 423, { showLabel: true, remote: true }),
@@ -650,15 +685,19 @@
     title: "老街咖啡馆",
     width: 390, ground, spawn: [196, ground],
     enter(api) {
-      if (api.flags.shop) return;
-      api.flags.shop = newShop();
-      api.note("shop-guide", "小诺的店务备忘", "看天气、翻营业牌、听客人点单。在制作台备料、控制火候，再把餐点装上托盘。食材在餐点完成时扣除。把托盘拖给客人，或点托盘再点客人，都能出餐。早市可以补食材，靠小钱慢慢学配方、布置店。营业和打烊都由你决定。");
-      save(api);
+      if (!api.flags.shop) {
+        api.flags.shop = newShop();
+        api.note("shop-guide", "小诺的店务备忘", "看天气、翻营业牌、听客人点单。在制作台备料、控制火候，再把餐点装上托盘。食材在餐点完成时扣除。把托盘拖给客人，或点托盘再点客人，都能出餐。早市可以补食材，靠小钱慢慢学配方、布置店。营业和打烊都由你决定。");
+      }
+      const changedGarden = garden.initialize(api.flags.shop);
+      const changedCommissions = commissions.initialize(api.flags.shop);
+      if (changedGarden || changedCommissions) save(api);
     },
     objective(flags) {
       const shop = shopState(flags);
       if (shop.phase === "summary") return "看看今天的收支，想开门时就翻到下一天。";
       if (shop.craft) return `回制作台，接着做${dishName(shop.craft.recipe, shop.craft.variant)}。`;
+      if (shop.phase === "ready" && [0, 1].some(slot => garden.readyToHarvest(shop, slot))) return "窗台的香草可以采了。采下来试试新茶，再翻牌开门。";
       if (shop.phase === "ready") return "在店里随意走走。整理好食材，就翻牌开门。";
       if (waiting(shop) === -1) return "街坊都收到了餐点。可以留在店里走走，或翻牌打烊。";
       return shop.tray ? "把托盘递给点了这份的街坊。" : "听听街坊点了什么，再到制作台出餐。";
@@ -673,6 +712,10 @@
         return { ids: ["shopKitchen"], text: "制作台保留了备餐进度。点制作台，选「继续制作」。" };
       }
       if (needsAid(shop)) return { ids: ["shopSupply"], text: "今天红茶叶见底了。点补货篮，收下早市捎来的两份茶叶。" };
+      if (shop.phase === "ready") {
+        const pot = [0, 1].find(slot => garden.readyToHarvest(shop, slot));
+        if (pot !== undefined) return { ids: [`shopPot${pot}`], text: "香草长好了。点窗台上亮起的花盆，选「采收」。" };
+      }
       if (shop.phase !== "open") {
         return { ids: ["shopSign"], text: shop.phase === "summary" ? "点营业小结，开始下一天后就能再开店。" : "点左侧的「开门」，翻过营业牌，街坊就会进来。" };
       }
@@ -696,6 +739,8 @@
       if (id === "shopSign") openSign(api);
       else if (id === "shopDecor") openDecorations(api);
       else if (id === "shopWindow") api.feedback(weather[shop.weather].view);
+      else if (id === "shopPot0" || id === "shopPot1") garden.inspect(api, id === "shopPot0" ? 0 : 1);
+      else if (id === "shopCommission") openCommission(api);
       else if (id === "shopLedger") openLedger(api);
       else if (id === "shopSupply") openStock(api);
       else if (id === "shopKitchen" || id === "shopTray") openKitchen(api);
